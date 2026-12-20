@@ -1,13 +1,6 @@
 import React, { useState as state, useEffect } from "react";
 import { createRoot } from "react-dom/client";
-import {
-  AreaChart,
-  Area,
-  Tooltip,
-  XAxis,
-  YAxis,
-  ResponsiveContainer,
-} from "recharts";
+const Latency = React.lazy(() => import("./Latency"));
 import "./style.css";
 const base = "http://127.0.0.1:8712";
 async function api(path: string, method = "GET", body?: unknown) {
@@ -23,7 +16,7 @@ async function api(path: string, method = "GET", body?: unknown) {
   return res.json();
 }
 function App() {
-  const [total,setTotal]=state(0);
+  const [total, setTotal] = state(0);
   const [page, go] = state("Home"),
     [light, toggle] = state(false),
     [projects, P] = state<any[]>([]),
@@ -34,26 +27,36 @@ function App() {
     [error, E] = state(""),
     [n, N] = state(5);
   async function load() {
-    P(await api("/projects"));
-    R(await api("/runs"));
-    setTotal(await api("/total"));
+    const [projects, runs, count] = await Promise.all([
+      api("/projects"),
+      api("/runs"),
+      api("/total"),
+    ]);
+    P(projects);
+    R(runs);
+    setTotal(count);
   }
   useEffect(() => {
     load().catch((e) => E(String(e)));
   }, []);
   async function run(compare = false) {
+    if (!compare && (!Number.isInteger(n) || n < 1 || n > 100)) {
+      E("Enter a whole number from 1 to 100.");
+      return;
+    }
     B(true);
     E("");
     go("Lab");
     try {
       for (const i of compare ? [1, 2] : [id])
-        await api("/run/" + i + "?n=" + n, "POST", {});
+        await api("/run/" + i + "?n=" + (compare ? 5 : n), "POST", {});
+      if (compare) I(2);
       S(0);
     } catch (e) {
       E(String(e));
     } finally {
+      await load().catch((e) => E(String(e)));
       B(false);
-      load().catch((e) => E(String(e)));
     }
   }
   const r = runs[index],
@@ -74,8 +77,12 @@ function App() {
           {["Home", "Lab", "History", "Projects", "Plans"].map((x) => (
             <button
               key={x}
+              aria-current={page === x ? "page" : undefined}
               className={page === x ? "active" : ""}
-              onClick={() => go(x)}
+              onClick={() => {
+                E("");
+                go(x);
+              }}
             >
               {x}
             </button>
@@ -142,14 +149,20 @@ function App() {
                     I(
                       await api("/projects", "POST", {
                         ...data,
-                        expected: JSON.parse(String(data.expected)),
+                        expected: data.field
+                          ? JSON.parse(String(data.expected))
+                          : true,
                       }),
                     );
                     await load();
                     E("");
                     go("Lab");
                   } catch (e) {
-                    E(String(e));
+                    E(
+                      e instanceof SyntaxError
+                        ? "Expected must be true, false or an integer."
+                        : String(e),
+                    );
                   }
                 }}
               >
@@ -168,7 +181,11 @@ function App() {
                 }).map(([k, v]) => (
                   <label key={k}>
                     {k}
-                    <input name={k} defaultValue={v} />
+                    <input
+                      required={k !== "field" && k !== "expected"}
+                      name={k}
+                      defaultValue={v}
+                    />
                   </label>
                 ))}
                 <button className="primary">Register</button>
@@ -181,6 +198,7 @@ function App() {
                 <article key={x.at}>
                   <button
                     onClick={() => {
+                      I(x.pid);
                       S(i);
                       go("Lab");
                     }}
@@ -194,7 +212,12 @@ function App() {
           ) : (
             <>
               <div className="flex gap-2 flex-wrap items-center">
-                <select value={id} onChange={(e) => I(+e.target.value)}>
+                <select
+                  aria-label="Target project"
+                  disabled={busy}
+                  value={id}
+                  onChange={(e) => I(+e.target.value)}
+                >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -203,10 +226,12 @@ function App() {
                 </select>
                 Requests
                 <input
+                  aria-label="Requests"
+                  disabled={busy}
                   type="number"
                   min="1"
                   max="100"
-                  value={n}
+                  value={n || ""}
                   onChange={(e) => N(+e.target.value)}
                 />
                 {busy ? (
@@ -231,7 +256,13 @@ function App() {
                   const j = runs.findIndex((x) => x.pid === i);
                   return (
                     j >= 0 && (
-                      <button key={i} onClick={() => S(j)}>
+                      <button
+                        key={i}
+                        onClick={() => {
+                          I(i);
+                          S(j);
+                        }}
+                      >
                         {runs[j].project} · {runs[j].score} pts
                       </button>
                     )
@@ -264,24 +295,11 @@ function App() {
                   <article>
                     Baseline latency • ms / P50 {r.P50} · P95 {r.P95} · P99{" "}
                     {r.P99}
-                    <ResponsiveContainer width="100%" height={210}>
-                      <AreaChart
-                        data={r.samples.map((ms: number, i: number) => ({
-                          ms,
-                          i: i + 1,
-                        }))}
-                      >
-                        <XAxis dataKey="i" />
-                        <YAxis />
-                        <Tooltip />
-                        <Area
-                          dataKey="ms"
-                          stroke="#ff673d"
-                          fill="#ff673d44"
-                          dot
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
+                    <React.Suspense
+                      fallback={<p role="status">Loading chart…</p>}
+                    >
+                      <Latency samples={r.samples} />
+                    </React.Suspense>
                   </article>
                   <p>
                     Points = weight × pass fraction, summed. Coverage = tested
@@ -300,14 +318,25 @@ function App() {
                     <button
                       key={f}
                       onClick={async () => {
-                        const a = document.createElement("a");
-                        a.href = URL.createObjectURL(
-                          await (
-                            await fetch(base + "/report/" + r.at + "/" + f)
-                          ).blob(),
-                        );
-                        a.download = "forge." + f;
-                        a.click();
+                        try {
+                          const response = await fetch(
+                            base + "/report/" + r.at + "/" + f,
+                          );
+                          if (!response.ok)
+                            throw Error(
+                              "Download failed (" + response.status + ")",
+                            );
+                          const a = document.createElement("a");
+                          const url = URL.createObjectURL(
+                            await response.blob(),
+                          );
+                          a.href = url;
+                          a.download = "forge." + f;
+                          a.click();
+                          setTimeout(() => URL.revokeObjectURL(url), 1000);
+                        } catch (err) {
+                          E(String(err));
+                        }
                       }}
                     >
                       ↓ {f}
@@ -315,7 +344,7 @@ function App() {
                   ))}
                   {r.checks.map((c: any) => (
                     <article key={c.test}>
-                      <b style={{ color: c.passed ? "#159d80" : "#f56440" }}>
+                      <b className={c.passed ? "pass" : "fail"}>
                         {c.passed ? "PASS" : c.severity}
                       </b>
                       　{c.test} · {c.evidence}

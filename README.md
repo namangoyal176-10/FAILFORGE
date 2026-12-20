@@ -30,7 +30,7 @@ flowchart LR
 
 ## API and examples
 See [engine schemas](http://127.0.0.1:8712/docs) and [store schemas](http://127.0.0.1:8711/docs).
-Run `.venv/bin/python cli.py 2 10` for ten baseline requests against the corrected store. Exit 1 indicates failures or a CLI error. Project 1 demonstrates defects.
+Run `.venv/bin/python cli.py 2 10` for ten baseline requests against the corrected store. Exit 1 indicates failed checks. Exit 2 indicates usage or transport errors. Project 1 demonstrates defects.
 
 Start with `FORGE_PORT=9000 ./start` to allow a service you own. Register in Projects or POST /projects with this JSON.
 
@@ -43,7 +43,7 @@ POST /run/3?n=5 with JSON {} using the returned ID. DELETE /active requests canc
 ## Interpretation
 Availability 25, recovery 25, performance 20, business logic 20 and handling 10. Multiply each weight by its passing fraction and sum. Untested categories contribute zero. Coverage sums tested weights. No score guarantees production safety.
 
-Latency uses nearest ranks across baseline calls including errors. Performance requires every baseline assertion and P95 below 500 ms. Recovery measures the first healthy probe after simulated interruption including pacing. Timeout checks verify harness behavior. Only the store supports faults. The fixed path avoids malformed output. The demo uses a simple ledger for simulated users, orders, payments and subscriptions. Both modes share storage and tests generate unique user IDs.
+Latency uses nearest ranks across baseline calls including errors. Performance requires every baseline assertion and P95 below 500 ms. Recovery measures the first healthy probe after simulated interruption including pacing. Timeout checks verify harness behavior. Only the store supports faults. The fixed path avoids malformed output. The demo uses a simple ledger for simulated users, orders, payments and subscriptions. Modes partition the ledger by mode and tests generate unique user IDs. Older ledger rows retain a legacy marker.
 
 ## Roadmap
 Add project editing, nested assertions, repeated recovery probes and browser regression tests. Before commercial hosting, separate a local runner from an authenticated dashboard, isolate tenants, enforce quotas, encrypt stored reports and review retention. Pilot with opt-in teams before introducing billing.

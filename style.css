@@ -123,3 +123,65 @@ section {
     transform: translateY(10px);
   }
 }
+
+main,
+article,
+button {
+  overflow-wrap: anywhere;
+}
+select,
+input,
+button {
+  max-width: 100%;
+  min-width: 0;
+}
+label input {
+  display: block;
+  margin: 4px 0;
+  width: 100%;
+}
+header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #5496fc;
+  outline-offset: 2px;
+}
+.pass {
+  color: #48d5af;
+}
+.fail {
+  color: #ff896a;
+}
+.light :is(.active, button:hover, small, em, .fail) {
+  color: #a33212;
+}
+.light .pass {
+  color: #076553;
+}
+.primary:hover,
+.light .primary:hover {
+  background: #ff865e;
+  color: black;
+}
+@media (max-width: 480px) {
+  aside button {
+    padding: 10px;
+  }
+  article {
+    padding: 12px;
+  }
+  h3 {
+    font-size: 20px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  section,
+  button {
+    animation: none;
+    transition: none;
+  }
+}

@@ -6,6 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import create_engine, text
 from pydantic import BaseModel, Field
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from reportlab.pdfgen.canvas import Canvas
 
 app = FastAPI(title="FAILFORGE")
@@ -54,13 +56,13 @@ if os.getenv("FORGE_PORT"):
     ports.add(int(os.environ["FORGE_PORT"]))
 
 
-class Project(BaseModel, extra="forbid"):
+class Project(BaseModel, extra="forbid", str_strip_whitespace=True):
     name: str = Field(pattern=r"^[A-Za-z0-9 _-]{1,32}$")
     port: int = Field(ge=1024, le=65535)
     path: str = Field(pattern=r"^/[a-zA-Z0-9_/-]{0,90}$")
     status: int = Field(default=200, ge=100, le=599)
     field: str = Field(default="ok", pattern=r"^[a-zA-Z0-9_]{0,32}$")
-    expected: bool | int = True
+    expected: bool | int = Field(default=True, union_mode="smart")
 
 
 demo = ["/broken/health", "/fixed/health"]
@@ -144,7 +146,8 @@ async def run(pid: int, n: int = 5):
         raise HTTPException(409, "Busy")
     if not 1 <= n <= 100:
         raise HTTPException(422, "Invalid sample count")
-    p = next((x for x in projects() if x["id"] == pid), None)
+    rows = sql("select data from projects where id=:pid", pid=pid)
+    p = dict(json.loads(rows[0]), id=pid) if rows else None
     if not p or p["port"] not in ports:
         raise HTTPException(403, "Register target first")
     async with lock:
@@ -157,6 +160,8 @@ async def run(pid: int, n: int = 5):
                 result = await execute(client, p, n)
         except TimeoutError:
             raise HTTPException(408, "Run exceeded 30 seconds")
+        if stop.is_set():
+            raise HTTPException(409, "Cancelled")
         sql("insert into runs(data) values(:d)", d=json.dumps(result))
         return result
 
@@ -219,27 +224,28 @@ async def execute(client, p, n):
             or json.dumps(data.get(p["field"])) == json.dumps(p["expected"])
         )
 
-    good = 0
+    good = status_hits = field_hits = 0
     for i in range(n):
         code, data = await call()
         samples.append(round((time.monotonic() - last) * 1000, 2))
         good += int(matches(code, data))
-        if not i:
-            check(
-                "Availability",
-                "HTTP status",
-                code == p["status"],
-                f"{code} / expected {p['status']}",
-                "Possible route mismatch. Check listener and status contract.",
-            )
-            if p["field"]:
-                check(
-                    "Availability",
-                    "JSON field",
-                    matches(p["status"], data),
-                    f"Field present: {p['field'] in data}, expected {p['expected']}",
-                    "Possible schema change. Verify field type and value.",
-                )
+        status_hits += int(code == p["status"])
+        field_hits += int(matches(p["status"], data))
+    check(
+        "Availability",
+        "HTTP status",
+        status_hits == n,
+        f"{status_hits}/{n} matched {p['status']}; last {code}",
+        "Possible route mismatch. Check listener and status contract.",
+    )
+    if p["field"]:
+        check(
+            "Availability",
+            "JSON field",
+            field_hits == n,
+            f"{field_hits}/{n} matched the configured value",
+            "Possible schema change. Verify field type and value.",
+        )
     ordered = sorted(samples)
     stats = {f"P{k}": ordered[math.ceil(n * k / 100) - 1] for k in (50, 95, 99)}
     check(
@@ -263,9 +269,9 @@ async def execute(client, p, n):
             elapsed = round((time.monotonic() - last) * 1000, 2)
             passed = code == target
             if fault == "slow":
-                passed &= 140 <= elapsed < 500 and data.get("ok") == True
+                passed &= 140 <= elapsed < 500 and data.get("ok") is True
             if fault == "malformed":
-                passed &= data.get("ok") == True
+                passed &= data.get("ok") is True
             if fault == "intermittent":
                 passed &= (await call("?fault=intermittent&step=1")) == (
                     200,
@@ -280,7 +286,8 @@ async def execute(client, p, n):
                 "Possible missing fault handler. Validate JSON and map unavailable dependencies to 503.",
             )
         start = time.monotonic()
-        restored = await call() == (200, {"ok": True})
+        healthy_code, healthy_data = await call()
+        restored = healthy_code == 200 and healthy_data.get("ok") is True
         if restored and code == 503:
             recovery = round((time.monotonic() - start) * 1000, 2)
         check(
@@ -297,8 +304,11 @@ async def execute(client, p, n):
             valid = True
             for _ in range(2 if kind in ("payment", "subscription") else 1):
                 code, data = await call(event=event)
-                valid &= code == 200 and data == dict(
-                    count=expected, accepted=bool(expected)
+                valid &= (
+                    code == 200
+                    and type(data.get("count")) is int
+                    and data["count"] == expected
+                    and data.get("accepted") is bool(expected)
                 )
             check(
                 "Business",
@@ -361,3 +371,12 @@ def report(at: float, fmt: Literal["json", "csv", "pdf"]):
 @app.get("/total")
 def total():
     return sql("select count(*) from runs")[0]
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_input(request: Request, exc: RequestValidationError):
+    # Never reflect invalid values or arbitrary field names.
+    return JSONResponse(
+        {"detail": "Invalid request. Check fields, types and allowed ranges."},
+        status_code=422,
+    )
