@@ -1,0 +1,8 @@
+#!/bin/bash
+cd "$(dirname "$0")"
+trap 'kill $a $b $c 2>/dev/null' EXIT
+trap 'exit' INT TERM
+.venv/bin/uvicorn demo:app --port 8711 & a=$!
+.venv/bin/uvicorn api:app --port 8712 & b=$!
+node_modules/.bin/vite --host 127.0.0.1 --strictPort & c=$!
+wait

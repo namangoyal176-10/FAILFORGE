@@ -1,0 +1,16 @@
+node_modules/
+.venv*/
+venv/
+.env*
+!.env.example
+*cache*/
+*.pyc
+*.db*
+*.sqlite*
+dist/
+build/
+reports/
+*.pdf
+*.csv
+*.log
+.DS_Store

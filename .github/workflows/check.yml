@@ -1,0 +1,22 @@
+name: Local resilience checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+      - run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          ./start &
+          sleep 5
+          .venv/bin/python -m pytest -q

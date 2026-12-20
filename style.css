@@ -1,0 +1,125 @@
+@import "tailwindcss";
+:root {
+  --bg: #0c0e12;
+  --card: #15181e;
+  --line: #292c34;
+  --ink: #eff1f6;
+}
+.light {
+  --bg: #f5f5f3;
+  --card: white;
+  --line: #ddd;
+  --ink: #181921;
+}
+.min-h-screen {
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.6 system-ui;
+}
+aside,
+article,
+input,
+select,
+button,
+form {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 18px;
+}
+aside {
+  border-radius: 0;
+}
+strong {
+  display: flex;
+  align-items: center;
+  font-size: 20px;
+  letter-spacing: -1px;
+  gap: 8px;
+  margin: 16px 0 32px;
+}
+button {
+  cursor: pointer;
+  transition: 0.2s;
+  margin: 4px 1px;
+}
+aside button {
+  border: 0;
+  text-align: left;
+}
+@media (min-width: 768px) {
+  aside {
+    min-width: 215px;
+  }
+  aside button {
+    display: block;
+    width: 100%;
+  }
+}
+button:hover,
+.active {
+  background: #ff673d20;
+  color: #ff673d;
+}
+.primary {
+  background: #ff673d;
+  color: black;
+  font-weight: 700;
+}
+article,
+label {
+  display: block;
+  margin: 12px 0;
+}
+label input {
+  margin-left: 12px;
+}
+input[type="number"] {
+  width: 95px;
+}
+.hero {
+  padding: 10vh 3%;
+  background:
+    radial-gradient(ellipse at right, #ff542c30, transparent 60%),
+    repeating-linear-gradient(115deg, transparent 0 27px, #8881 28px 29px);
+}
+h1,
+h2,
+h3 {
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+  margin: 24px 0;
+}
+h1 {
+  font-size: clamp(40px, 6vw, 94px);
+}
+h2 {
+  font-size: 34px;
+}
+h3 {
+  font-size: 25px;
+  margin: 8px 0;
+}
+small,
+em {
+  color: #ff673d;
+  font-style: normal;
+}
+small {
+  font: 12px monospace;
+  letter-spacing: 2px;
+}
+p {
+  margin: 24px 0;
+  opacity: 0.75;
+}
+section {
+  animation: rise 0.35s;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
