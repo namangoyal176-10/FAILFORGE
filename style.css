@@ -355,3 +355,8 @@ progress {
   color: #181921;
   background: white;
 }
+.wizard select {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+}

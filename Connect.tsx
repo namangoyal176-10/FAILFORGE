@@ -33,26 +33,31 @@ export function Connect({ next }: { next: (port?: number) => void }) {
         {step === 0 ? (
           <>
             <h3>Choose a framework</h3>
-            <label>
-              Framework
-              <select value={index} onChange={(e) => select(+e.target.value)}>
+            <div>
+              <label htmlFor="connect-framework">Framework</label>
+              <select
+                id="connect-framework"
+                value={index}
+                onChange={(e) => select(+e.target.value)}
+              >
                 {frameworks.map(([name], i) => (
                   <option key={name} value={i}>
                     {name}
                   </option>
                 ))}
               </select>
-            </label>
-            <label>
-              Connection
+            </div>
+            <div>
+              <label htmlFor="connect-connection">Connection</label>
               <select
+                id="connect-connection"
                 value={Number(own)}
                 onChange={(e) => custom(e.target.value === "1")}
               >
                 <option value="0">Bundled example</option>
                 <option value="1">My development app</option>
               </select>
-            </label>
+            </div>
             {own && (
               <label>
                 Loopback port
