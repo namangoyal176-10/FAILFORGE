@@ -1,0 +1,12 @@
+--- a/apps/api/quantengine/main.py
++++ b/apps/api/quantengine/main.py
+@@ -11,0 +12 @@
++from sqlalchemy.exc import SQLAlchemyError
+@@ -79,2 +80,5 @@
+-        with database.connect() as connection:
+-            connection.execute(text("SELECT 1"))
++        try:
++            with database.connect() as connection:
++                connection.execute(text("SELECT 1"))
++        except SQLAlchemyError:
++            return JSONResponse({"status": "unavailable", "database": "unavailable", "paper": "synthetic"}, status_code=503)

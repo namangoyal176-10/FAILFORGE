@@ -12,7 +12,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from reportlab.pdfgen.canvas import Canvas
 
-app = FastAPI(title="FAILFORGE")
+app = FastAPI(title="FAILFORGE", version="1.0.0")
 origin = "http://127.0.0.1:5173"
 
 

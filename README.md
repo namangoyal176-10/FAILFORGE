@@ -1,7 +1,16 @@
 # FAILFORGE
+
+**v1.0.0 · Local developer beta** · [Release notes](CHANGELOG.md)
+
 **Break your software before your customers do.** A local resilience lab by Naman Goyal.
 
 Test explicitly authorized development endpoints, compare successive runs and explore a simulated store with six intentional defects. No cloud account, external key or billing required.
+
+## QUANTENGINE case study
+
+A signed FastAPI adapter scored 100/100 in six runs. An additional SQLite fault test revealed a plain 500 from the health endpoint. A patch in an isolated copy produced structured 503 JSON while all 120 healthy samples across both phases passed. Six duplicate paper requests added zero extra fills.
+
+[Review the evidence and reproduce the demonstration](case_study/README.md) using synthetic market data, disposable storage and no provider keys.
 
 ## Start on macOS
 Use Python 3.13 or 3.14 and Node 22. From the repository directory run the following for a fresh install.

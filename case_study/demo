@@ -1,0 +1,15 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+repo=${1:?Provide a local QUANTENGINE checkout}
+rev=d3bffd1727d6ce98c7a5208dc71127f4f176a4dc
+work=$(mktemp -d /tmp/failforge.XXXXXXXX)
+trap 'rm -rf "$work"' EXIT
+git --no-replace-objects -C "$repo" archive "$rev" | tar -xf - -C "$work"
+for phase in before after; do
+  if [[ $phase == after ]]; then
+    (cd "$work" && patch -p1 < "$OLDPWD/case_study/health.patch")
+  fi
+  mkdir -m 700 "$work/$phase"
+  env -i PATH="$PATH" HOME="$work" "${PYTHON:-.venv/bin/python}" -IB case_study/probe.py "$work" "$phase"
+done

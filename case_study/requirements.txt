@@ -1,0 +1,5 @@
+-r ../requirements.txt
+email-validator==2.4.0
+protobuf==7.37.1
+scikit-learn==1.10.0
+websockets==17.4
