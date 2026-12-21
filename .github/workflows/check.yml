@@ -27,5 +27,5 @@ jobs:
         run: node_modules/.bin/playwright-core install firefox
       - run: |
           python -m venv .venv
-          .venv/bin/pip install -r requirements.txt
+          .venv/bin/pip install -r requirements.txt -r requirements-examples.txt
           ./verify browser

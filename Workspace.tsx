@@ -30,16 +30,27 @@ const empty: Project = {
 };
 export function Projects({
   projects,
+  initialPort,
   owner,
   save,
   remove,
 }: {
   projects: Project[];
+  initialPort?: number;
   owner: boolean;
   save: (p: any, id?: number) => Promise<void>;
   remove: (id: number) => Promise<void>;
 }) {
-  const [editing, edit] = useState<Project>(empty),
+  const [editing, edit] = useState<Project>(
+      initialPort
+        ? {
+            ...empty,
+            port: initialPort,
+            name: "Local checkout",
+            scenarios: ["dependency", "timeout", "recovery", "business"],
+          }
+        : empty,
+    ),
     [search, query] = useState(""),
     [env, filter] = useState(""),
     [error, message] = useState(""),
@@ -339,6 +350,21 @@ export function Insights({ r, runs }: { r: any; runs: any[] }) {
       <h3>Revision</h3>
       <code>{r.revision || "Untracked"}</code>
       <div>
+        <b className={r.dirty ? "fail" : r.dirty === false ? "pass" : ""}>
+          {r.dirty
+            ? "Uncommitted changes"
+            : r.dirty === false
+              ? "Clean working tree"
+              : "Working tree unknown"}
+        </b>
+      </div>
+      {r.changes && (
+        <div>
+          {r.changes.staged} staged · {r.changes.unstaged} unstaged ·{" "}
+          {r.changes.untracked} untracked entries
+        </div>
+      )}
+      <div>
         {r.revision_source || "No checkout linked"} ·{" "}
         {r.scenarios?.length ? r.scenarios.join(" · ") : "Standard suite"}
       </div>
@@ -374,7 +400,12 @@ export function Insights({ r, runs }: { r: any; runs: any[] }) {
         <>
           <h3>Since {new Date(change.at * 1000).toLocaleString()}</h3>
           <div>
-            Baseline revision · <code>{change.revision || "Untracked"}</code>
+            Baseline revision · <code>{change.revision || "Untracked"}</code> ·{" "}
+            {change.dirty
+              ? "Dirty"
+              : change.dirty === false
+                ? "Clean"
+                : "Unknown"}
           </div>
           <p>
             {change.same_config === false
@@ -421,59 +452,5 @@ export function Insights({ r, runs }: { r: any; runs: any[] }) {
         </>
       )}
     </article>
-  );
-}
-
-export function Connect({ next }: { next: () => void }) {
-  return (
-    <section>
-      <small>DEVELOPER GUIDE</small>
-      <h2>Connect a local app</h2>
-      <p>
-        Start with a safe health check. Enable simulated failures only in a
-        disposable development environment.
-      </p>
-      <article>
-        <h3>1. Choose a connection</h3>
-        <p>
-          For the bundled example, stop the running workspace and run{" "}
-          <code>./try-adapter</code> from FAILFORGE. Reopen this page and select
-          the paired checkout example in Projects.
-        </p>
-        <p>
-          For an HTTP check against your own app, approve an exact route at
-          startup. Replace the port and path with your local values.
-        </p>
-        <code>FORGE_ROUTES='GET:9000:/health' ./start</code>
-      </article>
-      <article>
-        <h3>2. Pair a FastAPI sandbox</h3>
-        <p>
-          Optional for standard HTTP checks. Copy forge_link.py into the
-          development service and follow example_service.py to wire a disposable
-          checkout and readiness callback. See CONNECT.md for both launch
-          commands. Keep pairing files outside source control.
-        </p>
-      </article>
-      <article>
-        <h3>3. Save the contract</h3>
-        <p>
-          In Projects, set the environment, port, path, expected status and JSON
-          field. Select only the scenarios the app allows. Use a saved
-          configuration as a template for another contract.
-        </p>
-        <button className="primary" onClick={next}>
-          Open projects
-        </button>
-      </article>
-      <article>
-        <h3>4. Run and compare</h3>
-        <p>
-          Run the suite in Lab. Restart the app after changing Git revisions,
-          then rerun the same project. Compare new failures, fixed tests and
-          latency against the previous run. Download JSON for full evidence.
-        </p>
-      </article>
-    </section>
   );
 }

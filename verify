@@ -4,15 +4,23 @@ cd "$(dirname "$0")"
 # Never submit test credentials to a server already listening on a test port.
 .venv/bin/python - "${1:-}" <<'CHECK'
 import socket,sys
-for port in [8711,8712,18991,18992]+([5173] if sys.argv[1]=="browser" else []):
+for port in [8711,8712,18991,18992,18993,18994,18995,18996]+([5173] if sys.argv[1]=="browser" else []):
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         try:s.bind(("127.0.0.1",port))
         except OSError:raise SystemExit(f"Port {port} is busy. Stop the local app before verification.")
 CHECK
 workspace=$(mktemp -d)
-trap 'for pid in ${backend:-} ${store:-} ${fixture:-}; do kill "$pid" 2>/dev/null || true; done; if [ -n "${ui:-}" ]; then kill "$ui" 2>/dev/null || true; fi; rm -rf "$workspace"' EXIT
-cp *.py "$workspace"
+cleanup() {
+  for pid in ${backend:-} ${store:-} ${fixture:-} ${children:-} ${ui:-}; do
+    kill "$pid" 2>/dev/null || true
+  done
+  wait 2>/dev/null || true
+  rm -rf "$workspace"
+}
+trap cleanup EXIT
+cp *.py forge-link.mjs example-node.mjs "$workspace"
+ln -s "$PWD/node_modules" "$workspace/node_modules"
 ln -s "$PWD/.venv" "$workspace/.venv"
 root=$PWD
 cd "$workspace"
@@ -21,10 +29,23 @@ export FORGE_LINKS="$workspace/private"
 mkdir -m 700 "$FORGE_LINKS"
 .venv/bin/python forge_link.py 18992
 git init -q
-git add example_service.py
+git add *.py *.mjs
+printf "%s\n" "*.db*" "__pycache__/" ".pytest_cache/" "private/" ".venv" "node_modules" "demo.log" > .git/info/exclude
 git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm fixture
 export FORGE_ROUTES="GET:18992:/health,GET:18992:/__failforge,GET:18991:/fixture,POST:18991:/fixture,PUT:18991:/fixture,PATCH:18991:/fixture,DELETE:18991:/fixture"
 unset FORGE_PORT
+children=""
+for port in 18993 18994 18995 18996;do
+ .venv/bin/python forge_link.py "$port"
+ export FORGE_ROUTES="$FORGE_ROUTES,GET:$port:/health,GET:$port:/__failforge"
+ case "$port" in
+ 18993) node example-node.mjs & ;;
+ 18994) node example-node.mjs express & ;;
+ 18995) .venv/bin/python example_web.py django >demo.log 2>&1 & ;;
+ 18996) .venv/bin/python example_web.py flask >>demo.log 2>&1 & ;;
+ esac
+ children="$children $!"
+done
 .venv/bin/python -c 'import accounts,os; accounts.provision("reader",os.environ["QA_PASSWORD"],"viewer")'
 .venv/bin/uvicorn example_service:app --host 127.0.0.1 --port 18992 --log-level warning & fixture=$!
 .venv/bin/uvicorn demo:app --port 8711 --log-level warning & store=$!
@@ -33,7 +54,10 @@ for i in {1..60}; do
  if curl -sf http://127.0.0.1:8712/openapi.json >/dev/null && curl -sf http://127.0.0.1:8711/fixed/health >/dev/null; then break; fi
  sleep .2
 done
-kill -0 "$backend" "$store" "$fixture"
+kill -0 "$backend" "$store" "$fixture" $children
+for port in 18992 18993 18994 18995 18996;do
+ curl --retry 6 --retry-connrefused --retry-delay 1 -fsS "http://127.0.0.1:$port/health" >/dev/null || { tail demo.log; exit 1; }
+done
 if [[ "${1:-}" == browser ]]; then
  cd "$root"
  node_modules/.bin/vite --host 127.0.0.1 --strictPort & ui=$!

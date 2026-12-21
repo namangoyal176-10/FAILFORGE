@@ -1,4 +1,4 @@
-"""Opt-in development adapter. Copy this file into a local FastAPI app."""
+"""Opt-in development adapters for FastAPI, Django and Flask."""
 
 import asyncio
 import hashlib
@@ -12,8 +12,7 @@ import stat
 import subprocess
 import time
 
-from fastapi import HTTPException, Request
-from fastapi.responses import JSONResponse
+import threading
 
 PATH = "/__failforge"
 SCENARIOS = ("dependency", "timeout", "recovery", "business")
@@ -84,6 +83,46 @@ def revision(folder):
     return None
 
 
+def git_state(folder):
+    head = revision(folder)
+    state = dict(revision=head, changes=None)
+    if not folder or not (Path(folder) / ".git").exists():
+        return state
+    try:
+        output = subprocess.run(
+            [
+                "git",
+                "-c",
+                "core.fsmonitor=false",
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--no-renames",
+                "--untracked-files=normal",
+            ],
+            cwd=folder,
+            env={
+                "PATH": os.environ.get("PATH", os.defpath),
+                "GIT_OPTIONAL_LOCKS": "0",
+                "GIT_NO_LAZY_FETCH": "1",
+            },
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=True,
+            timeout=1,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return state
+    entries = [entry[:2] for entry in output.split(b"\0") if entry]
+    state["changes"] = dict(
+        staged=sum(x[:1] not in (b"?", b" ") for x in entries),
+        unstaged=sum(x[1:] not in (b"?", b" ") for x in entries),
+        untracked=entries.count(b"??"),
+    )
+    return state
+
+
 def sign(secret, *parts):
     return hmac.new(
         secret,
@@ -124,28 +163,26 @@ def verified(secret, port, headers, data):
     )
 
 
-def mount(app, *, port, enabled, sandbox, ready, repo=None):
+def handler(*, port, enabled, sandbox, ready, repo=None):
     """sandbox() creates fresh async checkout(key, dependency) -> (HTTP status, row count)."""
     secret = key(port)
     enabled = set(enabled)
     if not enabled or not enabled.issubset(SCENARIOS):
         raise ValueError("Select known scenarios")
-    commit = revision(repo)
+    snapshot = git_state(repo)
     used = {}
-    gate = asyncio.Lock()
+    gate = threading.Lock()
 
-    @app.get(PATH, include_in_schema=False)
-    async def probe(request: Request):
+    async def probe(peer, headers, method):
         if (
-            not request.client
-            or request.client.host != "127.0.0.1"
-            or request.headers.get("host") != f"127.0.0.1:{port}"
-            or "origin" in request.headers
+            method != "GET"
+            or peer != "127.0.0.1"
+            or headers.get("host") != f"127.0.0.1:{port}"
+            or "origin" in headers
         ):
-            raise HTTPException(403)
+            return {}, 403
         action, nonce, stamp, mac = [
-            request.headers.get("x-forge-" + k, "")
-            for k in ("action", "nonce", "time", "mac")
+            headers.get("x-forge-" + k, "") for k in ("action", "nonce", "time", "mac")
         ]
         now = time.time()
         if (
@@ -157,32 +194,33 @@ def mount(app, *, port, enabled, sandbox, ready, repo=None):
                 mac, sign(secret, "request", port, action, nonce, stamp)
             )
         ):
-            raise HTTPException(403)
-        for ident, expires in list(used.items()):
-            if expires < now:
-                del used[ident]
-        if nonce in used or len(used) >= 256 or gate.locked():
-            raise HTTPException(409)
-        used[nonce] = now + 22
+            return {}, 403
         if action != "hello" and action not in enabled:
-            raise HTTPException(403)
-        async with gate:
+            return {}, 403
+        if not gate.acquire(blocking=False):
+            return {}, 409
+        try:
+            for ident, expires in list(used.items()):
+                if expires < now:
+                    del used[ident]
+            if nonce in used or len(used) >= 256:
+                return {}, 409
+            used[nonce] = now + 22
             try:
                 async with asyncio.timeout(0.65):
                     result = await exercise(action)
             except Exception:
                 result = {"error": "callback failed"}
-        return JSONResponse(
-            {
+            return {
                 "result": result,
                 "mac": sign(secret, "response", port, action, nonce, result),
-            },
-            headers={"Cache-Control": "no-store"},
-        )
+            }, 200
+        finally:
+            gate.release()
 
     async def exercise(action):
         if action == "hello":
-            return {"enabled": sorted(enabled), "revision": commit}
+            return {"enabled": sorted(enabled), **snapshot}
         if action == "recovery":
             return {"ready": await ready() is True}
         checkout = sandbox()
@@ -214,6 +252,54 @@ def mount(app, *, port, enabled, sandbox, ready, repo=None):
                 status=status, count=count, second=second, after=after, invoked=invoked
             )
         return dict(status=status, count=count, invoked=invoked, cancelled=cancelled)
+
+    return probe
+
+
+def mount(app, **options):
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    probe = handler(**options)
+
+    @app.get(PATH, include_in_schema=False)
+    async def forge_probe(request: Request):
+        body, status = await probe(
+            request.client.host if request.client else None,
+            request.headers,
+            request.method,
+        )
+        return JSONResponse(
+            body, status_code=status, headers={"Cache-Control": "no-store"}
+        )
+
+
+def mount_flask(app, **options):
+    from flask import request
+
+    probe = handler(**options)
+
+    @app.route(PATH, methods=["GET"], provide_automatic_options=False)
+    def forge_probe():
+        body, status = asyncio.run(
+            probe(request.remote_addr, request.headers, request.method)
+        )
+        return body, status, {"Cache-Control": "no-store"}
+
+
+def django_route(**options):
+    from django.http import JsonResponse
+    from django.urls import path
+
+    probe = handler(**options)
+
+    async def forge_probe(request):
+        body, status = await probe(
+            request.META.get("REMOTE_ADDR"), request.headers, request.method
+        )
+        return JsonResponse(body, status=status, headers={"Cache-Control": "no-store"})
+
+    return path(PATH[1:], forge_probe)
 
 
 if __name__ == "__main__":

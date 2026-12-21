@@ -3,22 +3,35 @@ import { createRoot } from "react-dom/client";
 const Latency = React.lazy(() => import("./Latency"));
 import "./style.css";
 import { Account, type Mode } from "./Account";
-import { Projects, Insights, Connect } from "./Workspace";
+import { Projects, Insights } from "./Workspace";
+import { Connect } from "./Connect";
 const auth = () => ({
   Authorization: "Bearer " + (sessionStorage.getItem("session") || ""),
 });
 const base = "http://127.0.0.1:8712";
+let deadline = 0;
+function track(response: Response, session: string | null) {
+  if (!session || session !== sessionStorage.getItem("session")) return;
+  if (response.status === 401) {
+    sessionStorage.removeItem("session");
+    window.dispatchEvent(new Event("expired"));
+    return;
+  }
+  const seconds = response.headers.get("X-Session-Seconds");
+  if (seconds !== null && Number.isFinite(Number(seconds))) {
+    deadline = Date.now() + Number(seconds) * 1000;
+    window.dispatchEvent(new Event("session-updated"));
+  }
+}
 async function api(path: string, method = "GET", body?: unknown) {
+  const session = sessionStorage.getItem("session");
   const res = await fetch(base + path, {
     method,
     headers: { "Content-Type": "application/json", ...auth() },
     redirect: "error",
     body: JSON.stringify(body),
   });
-  if (res.status === 401 && path !== "/login") {
-    sessionStorage.removeItem("session");
-    window.dispatchEvent(new Event("expired"));
-  }
+  if (path !== "/login") track(res, session);
   if (!res.ok) {
     const detail = (await res.json().catch(() => null))?.detail;
     if (["/login", "/setup", "/recover", "/password"].includes(path)) {
@@ -37,6 +50,7 @@ function App() {
     [name, setName] = state(""),
     [loading, load] = state(true);
   function clear() {
+    deadline = 0;
     sessionStorage.removeItem("session");
     set(null);
     move("login");
@@ -44,7 +58,9 @@ function App() {
   useEffect(() => {
     const expired = () => {
       clear();
-      notify("Session expired. Please sign in again.");
+      notify(
+        "Session expired or revoked. Sign in again to continue. Saved projects and runs are unchanged.",
+      );
     };
     window.addEventListener("expired", expired);
     async function boot() {
@@ -67,6 +83,39 @@ function App() {
     boot();
     return () => window.removeEventListener("expired", expired);
   }, []);
+  const [warning, showWarning] = state(false);
+  useEffect(() => {
+    if (!user) {
+      showWarning(false);
+      return;
+    }
+    const session = sessionStorage.getItem("session");
+    let timer: number;
+    function check() {
+      clearTimeout(timer);
+      if (
+        !deadline ||
+        !session ||
+        sessionStorage.getItem("session") !== session
+      )
+        return;
+      const left = deadline - Date.now();
+      if (left <= 0) {
+        window.dispatchEvent(new Event("expired"));
+        return;
+      }
+      showWarning(left <= 60000);
+      timer = window.setTimeout(check, left > 60000 ? left - 60000 : left);
+    }
+    check();
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("session-updated", check);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("session-updated", check);
+    };
+  }, [user]);
   if (loading)
     return (
       <main className="min-h-screen account" role="status">
@@ -75,26 +124,45 @@ function App() {
     );
   if (user && mode !== "password")
     return (
-      <Dashboard
-        user={user}
-        change={() => {
-          notify("");
-          move("password");
-        }}
-        logout={async () => {
-          try {
-            await api("/logout", "DELETE");
-            notify("Signed out.");
-          } catch {
-            notify(
-              "Local session cleared. Server sign-out could not be verified.",
-            );
-          } finally {
-            clear();
-            setName("");
-          }
-        }}
-      />
+      <>
+        {warning && (
+          <div className="session-notice" role="alert">
+            Your session ends in less than a minute. Save any edits.{" "}
+            <button
+              onClick={() =>
+                api("/me").catch(() => {
+                  if (sessionStorage.getItem("session"))
+                    window.alert(
+                      "Unable to contact the local API. Save your changes before expiry.",
+                    );
+                })
+              }
+            >
+              Stay signed in
+            </button>
+          </div>
+        )}
+        <Dashboard
+          user={user}
+          change={() => {
+            notify("");
+            move("password");
+          }}
+          logout={async () => {
+            try {
+              await api("/logout", "DELETE");
+              notify("Signed out.");
+            } catch {
+              notify(
+                "Local session cleared. Server sign-out could not be verified.",
+              );
+            } finally {
+              clear();
+              setName("");
+            }
+          }}
+        />
+      </>
     );
   return (
     <Account
@@ -146,6 +214,7 @@ function Dashboard({
     [busy, B] = state(false),
     [error, E] = state(""),
     [n, N] = state(5);
+  const [prefill, setPrefill] = state<number>();
   const target = projects.find((x) => x.id === id);
   const write = !!target && target.method !== "GET";
   async function load() {
@@ -227,6 +296,7 @@ function Dashboard({
                 className={page === x ? "active" : ""}
                 onClick={() => {
                   E("");
+                  setPrefill(undefined);
                   go(x);
                 }}
               >
@@ -274,7 +344,12 @@ function Dashboard({
               <button onClick={() => go("Connect")}>Connection guide</button>
             </section>
           ) : page === "Connect" ? (
-            <Connect next={() => go("Projects")} />
+            <Connect
+              next={(port) => {
+                setPrefill(port);
+                go("Projects");
+              }}
+            />
           ) : page === "Plans" ? (
             <>
               <h2>Proposed future plans</h2>
@@ -287,6 +362,7 @@ function Dashboard({
             </>
           ) : page === "Projects" ? (
             <Projects
+              initialPort={prefill}
               projects={projects}
               owner={owner}
               save={async (data, pid) => {
@@ -324,6 +400,7 @@ function Dashboard({
                   >
                     {x.project} / {new Date(x.at * 1000).toLocaleString()} →{" "}
                     {x.score} pts · {x.revision?.slice(0, 10) || "Untracked"}
+                    {x.dirty ? " · Dirty" : x.dirty === false ? " · Clean" : ""}
                     {x.comparison?.regressions?.length > 0
                       ? " · " +
                         x.comparison.regressions.length +
@@ -483,10 +560,12 @@ function Dashboard({
                       key={f}
                       onClick={async () => {
                         try {
+                          const session = sessionStorage.getItem("session");
                           const response = await fetch(
                             base + "/report/" + r.at + "/" + f,
                             { headers: auth(), redirect: "error" },
                           );
+                          track(response, session);
                           if (!response.ok)
                             throw Error(
                               "Download failed (" + response.status + ")",

@@ -53,6 +53,11 @@ async def guard(request: Request, call_next):
             return JSONResponse({"detail": "Owner access required"}, status_code=403)
         request.state.user = user
     response = await call_next(request)
+    if hasattr(request.state, "user"):
+        user = request.state.user
+        response.headers["X-Session-Seconds"] = str(
+            max(0, int(min(user["until"], user["idle"]) - time.monotonic()))
+        )
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -236,6 +241,7 @@ async def run(pid: int, n: int = 5):
             result["comparison"] = dict(
                 at=prev["at"],
                 revision=prev.get("revision"),
+                dirty=prev.get("dirty"),
                 baseline_samples=len(prev["samples"]),
                 same_config=prev.get("configuration") == signature
                 if "configuration" in prev
@@ -271,15 +277,17 @@ async def execute(client, p, n):
     path = p["path"]
 
     scenarios = p.get("scenarios", [])
-    commit = None
+    commit = changes = None
     source = None
     if p["port"] == 8711:
-        commit = forge_link.revision(Path(__file__).parent)
+        snapshot = await asyncio.to_thread(forge_link.git_state, Path(__file__).parent)
+        commit, changes = snapshot["revision"], snapshot["changes"]
         source = "FAILFORGE checkout"
     elif not scenarios:
         folder = os.getenv("FORGE_REPO_" + str(p["port"]))
         if folder and os.path.isabs(folder):
-            commit = forge_link.revision(folder)
+            snapshot = await asyncio.to_thread(forge_link.git_state, folder)
+            commit, changes = snapshot["revision"], snapshot["changes"]
             source = "Configured checkout"
 
     async def call(query="", event=None, probe_headers=None):
@@ -386,6 +394,13 @@ async def execute(client, p, n):
             or not re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", commit)
         ):
             raise HTTPException(409, "Invalid adapter revision")
+        changes = hello.get("changes")
+        if changes is not None and (
+            not isinstance(changes, dict)
+            or set(changes) != {"staged", "unstaged", "untracked"}
+            or not all(type(v) is int and v >= 0 for v in changes.values())
+        ):
+            raise HTTPException(409, "Invalid Git summary")
         source = "Adapter startup"
     good = status_hits = field_hits = 0
     for i in range(n):
@@ -579,6 +594,8 @@ async def execute(client, p, n):
     return dict(
         project=p["name"],
         revision=commit,
+        changes=changes,
+        dirty=any(changes.values()) if changes is not None else None,
         revision_source=source if commit else None,
         scenarios=scenarios,
         environment=p.get("environment", "local"),
@@ -616,6 +633,7 @@ def report(at: float, fmt: Literal["json", "csv", "pdf"]):
             [
                 "FAILFORGE / " + r["project"],
                 "Revision " + (r.get("revision") or "untracked"),
+                "Working tree " + str(r.get("changes") or "unknown"),
                 "Scenarios " + (", ".join(r.get("scenarios", [])) or "standard suite"),
                 f"Environment {r.get('environment', 'local')}   Samples {len(r['samples'])}   Recovery {r.get('recovery')} ms",
                 f"Score {r['score']} / 100   Coverage {r['coverage']}%   P95 {r['P95']} ms",
@@ -636,6 +654,8 @@ def report(at: float, fmt: Literal["json", "csv", "pdf"]):
         s = io.StringIO()
         meta = {
             "revision": r.get("revision") or "untracked",
+            "dirty": r.get("dirty"),
+            "previous_dirty": r.get("comparison", {}).get("dirty"),
             "previous_revision": r.get("comparison", {}).get("revision") or "untracked",
             "recovery_ms": r.get("recovery"),
             "scenarios": ",".join(r.get("scenarios", [])),
@@ -674,5 +694,6 @@ app.add_middleware(
     allow_origins=[origin],
     allow_methods=["GET", "PUT", "POST", "DELETE"],
     allow_headers=["Content-Type", "Authorization"],
+    expose_headers=["X-Session-Seconds"],
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])

@@ -198,6 +198,30 @@ try {
     await click("Connect");
     await page.getByRole("heading", { name: "Connect a local app" }).waitFor();
     await fit();
+    const choice = width === 1440 ? 2 : width === 768 ? 3 : 4;
+    await page
+      .getByLabel("Framework", { exact: true })
+      .selectOption(String(choice));
+    await click("Continue");
+    await fit();
+    await page
+      .getByText(
+        "./try-adapter " +
+          ["fastapi", "node", "express", "django", "flask"][choice],
+        { exact: true },
+      )
+      .waitFor();
+    await click("Continue");
+    await click("Prepare configuration");
+    assert.equal(
+      await page.getByLabel("port", { exact: true }).inputValue(),
+      String(18992 + choice),
+    );
+    assert.equal(
+      await page.locator('input[name="scenarios"]:checked').count(),
+      4,
+    );
+    await click("Connect");
     await click("Open projects");
     await page
       .getByLabel("Start from a saved configuration")

@@ -331,3 +331,27 @@ button:disabled {
   align-items: center;
   margin-bottom: 12px;
 }
+.wizard pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 14px;
+  font-size: 14px;
+}
+progress {
+  width: 100%;
+  accent-color: #ff673d;
+  height: 6px;
+}
+.session-notice {
+  background: #ffcc96;
+  color: #181921;
+  text-align: center;
+  padding: 8px;
+}
+.session-notice button {
+  color: #181921;
+  background: white;
+}

@@ -1,24 +1,28 @@
 # Connect a development application
 
-Use a disposable checkout with synthetic data. The standard HTTP runner works with any local HTTP service. The optional Python adapter adds controlled failures through callbacks in a FastAPI development process. It never stops a real service.
+Use disposable data and bind every process to 127.0.0.1. The ordinary HTTP runner works with any local HTTP service. Controlled faults require explicit application callbacks.
 
-## 1. Try a working example
+## 1. Try the connection wizard
 
-Stop the existing launcher with Ctrl+C in its terminal. From the FAILFORGE directory run:
+From the FAILFORGE checkout, install the normal dependencies. Express is included with npm ci. For Django and Flask, also run `uv pip install -r requirements-examples.txt` with the project virtual environment, or use its pip equivalent.
 
-```sh
-./try-adapter
-```
+Stop the normal launcher first. Run one example at a time. Each command starts the workspace, creates a temporary private pairing and approves exactly the example health and probe routes.
 
-This starts the existing workspace and an isolated checkout fixture on port 18992. Its pairing file is temporary. Open [FAILFORGE](http://127.0.0.1:5173) and sign in as the owner.
+| Framework | Command | Port | Source |
+|---|---|---:|---|
+| FastAPI | `./try-adapter fastapi` | 18992 | [FastAPI service](example_service.py) |
+| Node.js HTTP | `./try-adapter node` | 18993 | [Node example](example-node.mjs) |
+| Express | `./try-adapter express` | 18994 | [Express example](example-node.mjs) |
+| Django | `./try-adapter django` | 18995 | [Django service](example_web.py) |
+| Flask | `./try-adapter flask` | 18996 | [Flask service](example_web.py) |
 
-1. Choose **Connect**, then **Open projects**.
-2. Under **Start from a saved configuration**, choose **Paired checkout example**.
-3. Verify that all four scenarios are selected. Click **Register**.
-4. Choose **Run suite** in Lab. The fixture uses an in-memory set, no payments and no external services.
-5. Repeat the run to see revision, score and P95 differences. Download the report under Evidence. Reuse the saved project on later launches of the example.
+1. Sign in as owner at [FAILFORGE](http://127.0.0.1:5173). Open **Connect**.
+2. Select the framework you started and **Bundled example**. Choose **Continue** to see the launch instructions. If the example is running, continue to review.
+3. Choose **Prepare configuration**. Check the port, path and four scenarios. Give this project a distinct name and register it.
+4. In Lab choose **Run suite**. Check status, schema, fault evidence, duplicate count and readiness timeline. The example checkout uses memory only.
+5. Run again to compare revisions, score and latency. Download JSON for full evidence. Reuse the saved project when you restart the example.
 
-Ctrl+C ends the example. Restart with `./start` for normal use. A saved configuration grants no permission after the pairing or allowed routes are removed.
+Ctrl+C ends the example. Restart with `./start` for normal use. A saved project alone grants no access.
 
 ## 2. Start with an ordinary GET contract
 
@@ -30,7 +34,7 @@ FORGE_ROUTES='GET:9000:/health' FORGE_REPO_9000=/absolute/path/to/checkout ./sta
 
 In **Projects**, register a blank configuration. Set name, environment, method, port and path. Use status 200, field `ok` and expected JSON `true`. Leave the body null and adapter options off. Run once in Lab. Reuse this project ID after code changes. The optional repository variable must point to a trusted local repository root.
 
-## 3. Pair a FastAPI service
+## 3. Pair an existing development service
 
 For controlled failure testing, stop the normal launcher first. In the FAILFORGE directory, generate one private pairing for this port. Use a private directory outside both repositories and any served files.
 
@@ -42,39 +46,69 @@ printf '%s\n' "$FORGE_LINKS"
 
 The command prints a directory path. Never print or commit the key contents. Keep this terminal open. On a second terminal set FORGE_LINKS to that same absolute directory path.
 
-Copy [forge_link.py](forge_link.py) to the development service. See [example_service.py](example_service.py) for executable callbacks. In a **development-only entry point** for the app, use:
+In the second terminal set `export FORGE_LINKS='/absolute/path/printed/above'`. Use the same user account. Do not put the directory in either repository or a static file root.
+
+### Python 3.11 or later
+
+Copy [forge_link.py](forge_link.py) into the application. It imports the selected web framework only when mounted. Provide your own async callbacks using [example_checkout.py](example_checkout.py) as a pattern. Define these options in a **development-only** entry point.
 
 ```python
-import os
 from pathlib import Path
+from my_service.testing import sandbox, ready
+
+options = dict(port=9000, enabled={"dependency", "timeout", "recovery", "business"},
+               sandbox=sandbox, ready=ready, repo=Path(__file__).resolve().parent)
+```
+
+Use just one of the following integrations. Supply the existing app instance for FastAPI or Flask. In Django use a development URL configuration.
+
+```python
+# FastAPI
 from forge_link import mount
+mount(app, **options)
 
-# Import your FastAPI app, sandbox factory and async readiness function.
-from my_service.testing import app, sandbox, ready
+# Flask, before the first request
+from forge_link import mount_flask
+mount_flask(app, **options)
 
-if os.environ.get("FORGE_LINKS"):
-    mount(app, port=9000, enabled={"dependency","timeout","recovery","business"},
-          sandbox=sandbox, ready=ready, repo=Path(__file__).resolve().parent)
+# Django, in the development URL configuration
+from forge_link import django_route
+urlpatterns.append(django_route(**options))
 ```
 
-Use the repository root for repo. Omit it to leave Git untracked. The service needs Python 3.11+ and FastAPI. Do not mount this route in production.
+The factory `sandbox()` returns a fresh async `checkout(request_id, dependency)` callable. Await the dependency with a deadline below 250 ms, handle ConnectionError and TimeoutError, and return (HTTP status, actual persisted row count). Use a disposable transaction or in-memory repository. The readiness callback returns a boolean. For Django use async-safe database access or sync_to_async. The Flask bridge runs these callbacks in a request-local event loop.
 
-- `sandbox()` must return a fresh async `checkout(request_id, dependency)` function with isolated state. Invoke **your actual application logic** with a temporary repository and the supplied async dependency in place of the normal client. Return a tuple containing the resulting HTTP status and the actual row count. Never point it at live storage. Clean up resources in a finally block.
-- `ready()` must asynchronously return a boolean from your readiness check. Keep it read-only.
-- Callbacks must cooperate with cancellation and return within 650 ms. Avoid blocking calls. Each probe gets its own request scope. The duplicate replay intentionally uses the same scope twice.
+### Node.js 22 or Express
 
-Launch the service in terminal two from its checkout. Replace the path and module name below.
+Copy [forge-link.mjs](forge-link.mjs) to the project. The module uses Node built-ins. Use the [JavaScript checkout example](example-node.mjs) for the callback contract.
 
-```sh
-export FORGE_LINKS='/absolute/private/directory/printed/above'
-python -m uvicorn development:app --host 127.0.0.1 --port 9000 --no-proxy-headers
+```js
+import { createProbe, mountExpress, scenarios } from "./forge-link.mjs"
+import { sandbox, ready } from "./my-test-fixture.mjs"
+const options = { port: 9000, enabled: scenarios, sandbox, ready, repo: process.cwd() }
+
+// Express, before catch-all routes
+mountExpress(app, options)
+
+// Alternatively, in a native Node HTTP server, create once at startup
+const probe = createProbe(options)
+// Inside your existing request listener
+// if (req.url === "/__failforge") return probe(req, res)
 ```
 
-In the first terminal launch FAILFORGE with both routes explicitly authorized.
+Use one routing approach. The sandbox factory returns an async function receiving (requestId, dependency, signal). Return [status, rowCount]. Pass an AbortSignal with a deadline below 250 ms to dependency. Handle DEMO_UNAVAILABLE and cancellation separately. Honor the outer signal on all work. Implement ready(signal) to return a boolean. The adapter rejects additional requests while an outstanding callback is still running.
+
+### Start both processes
+
+Run only a trusted development entry point with a single worker. Bind the app to 127.0.0.1 port 9000 without a proxy. Keep all callbacks below 650 ms and clean up disposable state on cancellation. Never mount a fault handler in production. No app repository path is accepted from a browser.
+
+Back in the first terminal approve both exact routes.
 
 ```sh
 FORGE_ROUTES='GET:9000:/health,GET:9000:/__failforge' ./start
 ```
+
+Open **Connect**, choose the framework and **My development app**, set port 9000 and review the contract. The wizard prepares fields and never runs shell commands. If your health path differs, change it both in the allowlist and in Projects.
 
 ## 4. Select scenarios and inspect evidence
 
@@ -91,7 +125,7 @@ Use an application deadline below 250 ms for the timeout scenario. A missing sig
 
 ## 5. Compare revisions and revoke access
 
-Commit your change, restart the paired app and rerun the same saved project. The app reports the local Git HEAD from its startup. For ordinary HTTP projects the configured checkout is sampled at run time. Neither method proves a deployed binary matches source. Uncommitted edits are not represented by HEAD. Missing Git data appears as Untracked.
+Commit your change, restart the paired app and rerun the same saved project. The app reports the local Git HEAD from its startup. For ordinary HTTP projects the configured checkout is sampled at run time. Neither method proves a deployed binary matches source. A separate snapshot reports staged, unstaged and untracked Git entries. One file can have both staged and unstaged edits. Git may group an untracked directory as one entry. Filenames and diffs are excluded. Restart paired services to refresh the snapshot. A dirty checkout can produce different behavior under the same commit. Missing Git data appears as Untracked.
 
 Compare the two revision IDs, tests that changed outcome, tests added or removed, configuration differences and sample counts. A changed result merits investigation. It does not establish causality. JSON contains full evidence, PDF includes a summary and CSV has one row per assertion.
 

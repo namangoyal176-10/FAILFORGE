@@ -61,6 +61,7 @@ try {
     await fill("New password", value);
     await fill("Confirm password", value);
   };
+  await page.clock.install();
   await page.goto("http://127.0.0.1:5173/");
   await screen("Set up your workspace");
   await page.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
@@ -102,6 +103,41 @@ try {
   await click("Sign in");
   await click("Sign out · qa");
   await screen("Sign in");
+  await fill("Username", "qa");
+  await fill("Password", process.env.QA_PASSWORD);
+  const loaded = ["projects", "runs", "total"].map((path) =>
+    page.waitForResponse(
+      (r) =>
+        r.request().method() === "GET" &&
+        r.url().endsWith("/" + path) &&
+        r.ok(),
+    ),
+  );
+  await click("Sign in");
+  await Promise.all(loaded);
+  await page.getByRole("button", { name: "Home", exact: true }).waitFor();
+  await page.clock.fastForward(1755000);
+  await click("Stay signed in");
+  await page.getByText(/Your session ends/).waitFor({ state: "detached" });
+  console.log("PASS simulated idle warning and explicit renewal");
+  // Revoke the active QA session outside the UI, then exercise session restoration.
+  assert.equal(
+    await page.evaluate(
+      async () =>
+        (
+          await fetch("http://127.0.0.1:8712/logout", {
+            method: "DELETE",
+            headers: {
+              Authorization: "Bearer " + sessionStorage.getItem("session"),
+            },
+          })
+        ).status,
+    ),
+    200,
+  );
+  await page.reload();
+  await page.getByText(/Session expired or revoked/).waitFor();
+  assert(await page.evaluate(() => !sessionStorage.getItem("session")));
   assert.deepEqual(errors, []);
   console.log("PASS account lifecycle");
 } finally {
