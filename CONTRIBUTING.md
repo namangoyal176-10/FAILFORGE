@@ -1,6 +1,15 @@
-# Development
-Run ./start on a fresh installation and use a second terminal for npm run build and .venv/bin/python -m pytest -q. Tests write demo records and cancel an active test. Use a dedicated checkout.
+# Development and verification
 
-Extend checks in api.py and request-scoped behavior in demo.py. Add failing and corrected fixtures for new scenarios. Keep the loopback policy and include no databases or reports in commits.
+Install dependencies as described in README. Stop the running app first. Reserve loopback ports 8711, 8712, 18991 and, for browser testing, 5173. Run the following from the checkout.
 
-Run `node browser.mjs` with Chrome installed and the three local servers running. The browser suite registers QA projects and runs comparisons at 1440, 768 and 375 CSS pixels. Use a fresh checkout with no extra FORGE_PORT configured. Playwright Core uses the installed Chrome channel. GitHub Actions runs both suites on runner-local services.
+```sh
+npm run build
+./verify
+./verify browser
+```
+
+The verification script creates temporary SQLite databases and random QA credentials, starts loopback processes and removes its workspace on exit. Never point tests at production. The write-method tests target only a disposable in-process HTTP fixture. Raw pytest expects the verification harness.
+
+The browser suite uses installed Chrome by default. For Firefox, install its Playwright build with node_modules/.bin/playwright-core install firefox and run QA_BROWSER=firefox ./verify browser. CI runs both variants. Each checks three viewport sizes and uses axe-core on Home and Lab.
+
+Keep adapter restrictions in adapter.py, session handling in accounts.py and assertion logic in api.py. Add regression cases for failures as well as corrected behavior. Never commit databases, tokens, environment files or private reports.

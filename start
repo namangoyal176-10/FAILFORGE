@@ -1,5 +1,7 @@
 #!/bin/bash
 cd "$(dirname "$0")"
+umask 077
+for db in forge.db store.db initial.db; do if [ -f "$db" ]; then chmod 600 "$db" || exit 1; fi; done
 trap 'kill $a $b $c 2>/dev/null' EXIT
 trap 'exit' INT TERM
 .venv/bin/uvicorn demo:app --port 8711 & a=$!

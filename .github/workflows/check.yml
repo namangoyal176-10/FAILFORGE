@@ -5,6 +5,13 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+    env:
+      QA_BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -14,10 +21,9 @@ jobs:
         with:
           node-version: 22
       - run: npm ci && npm run build
+      - if: matrix.browser == 'firefox'
+        run: node_modules/.bin/playwright-core install firefox
       - run: |
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
-          ./start &
-          sleep 5
-          .venv/bin/python -m pytest -q
-          node browser.mjs
+          ./verify browser

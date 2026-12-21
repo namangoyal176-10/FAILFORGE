@@ -1,3 +1,4 @@
+import os
 import asyncio
 import csv
 import io
@@ -13,7 +14,12 @@ import httpx
 import pytest
 import api
 
-engine = httpx.Client(base_url="http://127.0.0.1:8712", trust_env=False, timeout=35)
+engine = httpx.Client(
+    base_url="http://127.0.0.1:8712",
+    trust_env=False,
+    timeout=35,
+    headers={"Authorization": "Bearer " + os.environ["FAILFORGE_TOKEN"]},
+)
 store = httpx.Client(base_url="http://127.0.0.1:8711", trust_env=False)
 project = dict(name="QA", port=8711, path="/fixed/health")
 

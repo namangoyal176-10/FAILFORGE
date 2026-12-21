@@ -1,8 +1,18 @@
-import { chromium } from "playwright-core";
+import { chromium, firefox } from "playwright-core";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browserName = process.env.QA_BROWSER || "chrome";
+const browser =
+  browserName === "firefox"
+    ? await firefox.launch()
+    : await chromium.launch({ channel: "chrome" });
+const total = async (page) =>
+  await (
+    await page.request.get("http://127.0.0.1:8712/total", {
+      headers: { Authorization: "Bearer " + process.env.FAILFORGE_TOKEN },
+    })
+  ).json();
 try {
   for (const [width, height] of [
     [1440, 900],
@@ -64,7 +74,26 @@ try {
       );
     };
     await page.goto("http://127.0.0.1:5173/");
+    await page.getByLabel("Username").fill("qa");
+    await page.getByLabel("Password").fill(process.env.QA_PASSWORD);
+    await click("Sign in");
     await page.locator("h1").waitFor();
+    await page.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
+    const audit = async () => {
+      const violations = await page.evaluate(async () =>
+        (
+          await window.axe.run(document, {
+            runOnly: {
+              type: "tag",
+              values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"],
+            },
+          })
+        ).violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+      );
+      assert.deepEqual(violations, []);
+    };
+    await audit();
+
     await fit();
     assert.equal(await page.locator("html").getAttribute("lang"), "en");
     await page.keyboard.press("Tab");
@@ -90,7 +119,7 @@ try {
     await page.getByLabel("port", { exact: true }).fill("8711");
     await page.getByLabel("path", { exact: true }).fill("/fixed/health");
     await click("Register");
-    await page.getByRole("combobox").waitFor();
+    await page.getByLabel("Target project").waitFor();
     assert.equal(
       await page.locator("option:checked").innerText(),
       "QA " + width,
@@ -100,25 +129,39 @@ try {
       .getByText(new RegExp("QA " + width + " •"))
       .first()
       .waitFor();
+    await page.getByLabel("Search projects").fill("QA " + width);
+    await page.getByLabel("Filter environment").selectOption("local");
+    await click("Edit");
+    await page.getByLabel("environment", { exact: true }).fill("preview");
+    await click("Save changes");
+    await page.getByLabel("Target project").waitFor();
+    await click("Projects");
+    await page.getByLabel("Filter environment").selectOption("preview");
+    await page.getByLabel("Search projects").fill("QA " + width);
+    page.once("dialog", (dialog) => dialog.accept());
+    await click("Delete");
+    await page
+      .getByText(new RegExp("QA " + width + " •"))
+      .waitFor({ state: "detached" });
     await click("Lab");
     await page.getByLabel("Requests").fill("101");
     await click(/Run suite/);
     await page.getByRole("alert").filter({ hasText: "whole number" }).waitFor();
     await page.getByLabel("Requests").fill("5");
     await click("Home");
-    const before = await (
-      await page.request.get("http://127.0.0.1:8712/total")
-    ).json();
+    const before = await total(page);
     await click(/Run demo comparison/);
     await button(/Cancel/).waitFor();
     await button(/Run suite/).waitFor();
-    assert.equal(
-      await (await page.request.get("http://127.0.0.1:8712/total")).json(),
-      before + 2,
-    );
+    assert.equal(await total(page), before + 2);
     await page.locator(".recharts-surface").first().waitFor();
     await page.locator(".recharts-area-curve").first().waitFor();
     await fit();
+    await audit();
+    await page.getByText("Project trend", { exact: true }).waitFor();
+    await page
+      .getByText("Readiness after interruption", { exact: true })
+      .waitFor();
     await click(/broken · 80.7/);
     await page.getByRole("heading", { name: "Forge Store broken" }).waitFor();
     await click(/fixed · 100/);
@@ -151,13 +194,12 @@ try {
     await click("Compare demos");
     await button(/Cancel/).waitFor();
     await button(/Run suite/).waitFor();
-    assert.equal(
-      await (await page.request.get("http://127.0.0.1:8712/total")).json(),
-      before + 4,
-    );
+    assert.equal(await total(page), before + 4);
     await page.reload();
     await page.getByRole("button", { name: "History" }).click();
     await page.locator("article button").first().waitFor();
+    await click(/Sign out/);
+    await page.getByLabel("Username").waitFor();
     assert.deepEqual(errors, []);
     console.log("PASS", width, height);
     await page.close();

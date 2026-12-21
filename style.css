@@ -185,3 +185,34 @@ select:focus-visible {
     transition: none;
   }
 }
+textarea,
+label select {
+  display: block;
+  margin-top: 4px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--bg);
+  color: var(--ink);
+}
+textarea,
+code {
+  font:
+    14px/1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+textarea:focus-visible {
+  outline: 3px solid #5496fc;
+}
+.bar {
+  background: #ff673d;
+  border-radius: 5px 5px 0 0;
+  max-width: 48px;
+  flex: 1;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.65;
+}

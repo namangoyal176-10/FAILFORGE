@@ -1,0 +1,30 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+workspace=$(mktemp -d)
+trap 'for pid in ${backend:-} ${store:-}; do kill "$pid" 2>/dev/null || true; done; if [ -n "${ui:-}" ]; then kill "$ui" 2>/dev/null || true; fi; rm -rf "$workspace"' EXIT
+cp *.py "$workspace"
+ln -s "$PWD/.venv" "$workspace/.venv"
+root=$PWD
+cd "$workspace"
+export QA_PASSWORD=$(.venv/bin/python -c 'import secrets;print(secrets.token_urlsafe(24))')
+export FORGE_ROUTES="GET:18991:/fixture,POST:18991:/fixture,PUT:18991:/fixture,PATCH:18991:/fixture,DELETE:18991:/fixture"
+unset FORGE_PORT
+.venv/bin/python -c 'import accounts,os; accounts.provision("qa",os.environ["QA_PASSWORD"]);accounts.provision("reader",os.environ["QA_PASSWORD"],"viewer")'
+.venv/bin/uvicorn demo:app --port 8711 --log-level warning & store=$!
+.venv/bin/uvicorn api:app --port 8712 --log-level warning & backend=$!
+for i in {1..60}; do
+ if curl -sf http://127.0.0.1:8712/openapi.json >/dev/null && curl -sf http://127.0.0.1:8711/fixed/health >/dev/null; then break; fi
+ sleep .2
+done
+kill -0 "$backend" "$store"
+FAILFORGE_TOKEN=$(.venv/bin/python -c 'import httpx,os;print(httpx.post("http://127.0.0.1:8712/login",json=dict(name="qa",password=os.environ["QA_PASSWORD"]),trust_env=False).raise_for_status().json()["token"])')
+export FAILFORGE_TOKEN
+.venv/bin/python -m pytest -q --durations=3
+if [[ "${1:-}" == browser ]]; then
+ cd "$root"
+ node_modules/.bin/vite --host 127.0.0.1 --strictPort & ui=$!
+ sleep 2
+ kill -0 "$ui"
+ node browser.mjs
+fi

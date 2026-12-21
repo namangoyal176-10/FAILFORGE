@@ -2,13 +2,22 @@ import React, { useState as state, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 const Latency = React.lazy(() => import("./Latency"));
 import "./style.css";
+import { Projects, Insights } from "./Workspace";
+const auth = () => ({
+  Authorization: "Bearer " + (sessionStorage.getItem("session") || ""),
+});
 const base = "http://127.0.0.1:8712";
 async function api(path: string, method = "GET", body?: unknown) {
   const res = await fetch(base + path, {
     method,
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...auth() },
+    redirect: "error",
     body: JSON.stringify(body),
   });
+  if (res.status === 401 && path !== "/login") {
+    sessionStorage.removeItem("session");
+    window.dispatchEvent(new Event("expired"));
+  }
   if (!res.ok)
     throw Error(
       "HTTP " + res.status + " • " + JSON.stringify((await res.json()).detail),
@@ -16,6 +25,90 @@ async function api(path: string, method = "GET", body?: unknown) {
   return res.json();
 }
 function App() {
+  const [user, set] = state<any>(null),
+    [error, E] = state(""),
+    [loading, L] = state(!!sessionStorage.getItem("session"));
+  useEffect(() => {
+    const expired = () => set(null);
+    window.addEventListener("expired", expired);
+    if (sessionStorage.getItem("session"))
+      api("/me")
+        .then(set)
+        .catch((e) => E(String(e)))
+        .finally(() => L(false));
+    return () => window.removeEventListener("expired", expired);
+  }, []);
+  if (user)
+    return (
+      <Dashboard
+        user={user}
+        logout={async () => {
+          try {
+            await api("/logout", "DELETE");
+          } finally {
+            sessionStorage.removeItem("session");
+            set(null);
+          }
+        }}
+      />
+    );
+  return (
+    <main className="min-h-screen grid place-items-center p-5">
+      <form
+        className="max-w-lg w-full"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const data = Object.fromEntries(new FormData(e.currentTarget));
+          L(true);
+          E("");
+          try {
+            const result = await api("/login", "POST", data);
+            sessionStorage.setItem("session", result.token);
+            set(result);
+          } catch (e) {
+            E(String(e));
+          } finally {
+            L(false);
+          }
+        }}
+      >
+        <strong>FAILFORGE</strong>
+        <small>LOCAL WORKSPACE</small>
+        <h2>Sign in</h2>
+        <label>
+          Username
+          <input name="name" autoComplete="username" required />
+        </label>
+        <label>
+          Password
+          <input
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button className="primary" disabled={loading}>
+          {loading ? "Checking…" : "Sign in"}
+        </button>
+        <p>
+          First visit? Create your account in Terminal from the project folder.
+        </p>
+        <code>.venv/bin/python accounts.py owner</code>
+      </form>
+    </main>
+  );
+}
+function Dashboard({
+  user,
+  logout,
+}: {
+  user: any;
+  logout: () => Promise<void>;
+}) {
+  const owner = user.role === "owner";
+
   const [total, setTotal] = state(0);
   const [page, go] = state("Home"),
     [light, toggle] = state(false),
@@ -26,6 +119,8 @@ function App() {
     [busy, B] = state(false),
     [error, E] = state(""),
     [n, N] = state(5);
+  const target = projects.find((x) => x.id === id);
+  const write = !!target && target.method !== "GET";
   async function load() {
     const [projects, runs, count] = await Promise.all([
       api("/projects"),
@@ -40,7 +135,20 @@ function App() {
     load().catch((e) => E(String(e)));
   }, []);
   async function run(compare = false) {
-    if (!compare && (!Number.isInteger(n) || n < 1 || n > 100)) {
+    if (
+      !compare &&
+      write &&
+      !confirm(
+        "Send one " +
+          target.method +
+          " to 127.0.0.1:" +
+          target.port +
+          target.path +
+          "?",
+      )
+    )
+      return;
+    if (!compare && !write && (!Number.isInteger(n) || n < 1 || n > 100)) {
       E("Enter a whole number from 1 to 100.");
       return;
     }
@@ -49,7 +157,11 @@ function App() {
     go("Lab");
     try {
       for (const i of compare ? [1, 2] : [id])
-        await api("/run/" + i + "?n=" + (compare ? 5 : n), "POST", {});
+        await api(
+          "/run/" + i + "?n=" + (compare ? 5 : write ? 1 : n),
+          "POST",
+          {},
+        );
       if (compare) I(2);
       S(0);
     } catch (e) {
@@ -90,6 +202,7 @@ function App() {
           <button onClick={() => toggle(!light)}>
             {light ? "☾ Dark" : "☼ Light"}
           </button>
+          <button onClick={logout}>Sign out · {user.name}</button>
         </aside>
         <main className="p-5 md:p-10 w-full min-w-0 max-w-6xl mx-auto">
           <header className="flex justify-between mb-10">
@@ -115,7 +228,7 @@ function App() {
               <button
                 className="primary"
                 onClick={() => run(true)}
-                disabled={busy}
+                disabled={busy || !owner}
               >
                 Run demo comparison ↗
               </button>{" "}
@@ -132,65 +245,26 @@ function App() {
               )}
             </>
           ) : page === "Projects" ? (
-            <>
-              {projects.map((p) => (
-                <article key={p.id}>
-                  {p.name} • 127.0.0.1:{p.port}
-                  {p.path}
-                </article>
-              ))}
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const data = Object.fromEntries(
-                    new FormData(e.currentTarget),
-                  );
-                  try {
-                    I(
-                      await api("/projects", "POST", {
-                        ...data,
-                        expected: data.field
-                          ? JSON.parse(String(data.expected))
-                          : true,
-                      }),
-                    );
-                    await load();
-                    E("");
-                    go("Lab");
-                  } catch (e) {
-                    E(
-                      e instanceof SyntaxError
-                        ? "Expected must be true, false or an integer."
-                        : String(e),
-                    );
-                  }
-                }}
-              >
-                <h2>Register local GET endpoint</h2>
-                <p>
-                  Set FORGE_PORT before startup. Use a boolean or integer
-                  expectation, or clear field to skip JSON.
-                </p>
-                {Object.entries({
-                  name: "My service",
-                  port: "9000",
-                  path: "/health",
-                  status: "200",
-                  field: "ok",
-                  expected: "true",
-                }).map(([k, v]) => (
-                  <label key={k}>
-                    {k}
-                    <input
-                      required={k !== "field" && k !== "expected"}
-                      name={k}
-                      defaultValue={v}
-                    />
-                  </label>
-                ))}
-                <button className="primary">Register</button>
-              </form>
-            </>
+            <Projects
+              projects={projects}
+              owner={owner}
+              save={async (data, pid) => {
+                const saved = await api(
+                  pid ? "/projects/" + pid : "/projects",
+                  pid ? "PUT" : "POST",
+                  data,
+                );
+                I(saved);
+                await load();
+                E("");
+                go("Lab");
+              }}
+              remove={async (pid) => {
+                await api("/projects/" + pid, "DELETE");
+                if (pid === id) I(1);
+                await load();
+              }}
+            />
           ) : page === "History" ? (
             <>
               <h2>Latest runs · {runs.length}</h2>
@@ -198,7 +272,7 @@ function App() {
                 <article key={x.at}>
                   <button
                     onClick={() => {
-                      I(x.pid);
+                      I(projects.some((p) => p.id === x.pid) ? x.pid : 1);
                       S(i);
                       go("Lab");
                     }}
@@ -227,14 +301,16 @@ function App() {
                 Requests
                 <input
                   aria-label="Requests"
-                  disabled={busy}
+                  disabled={busy || write}
                   type="number"
                   min="1"
                   max="100"
-                  value={n || ""}
+                  value={write ? 1 : n || ""}
                   onChange={(e) => N(+e.target.value)}
                 />
-                {busy ? (
+                {!owner ? (
+                  <span>Read-only workspace</span>
+                ) : busy ? (
                   <button
                     onClick={() =>
                       api("/active", "DELETE").catch((e) => E(String(e)))
@@ -313,6 +389,7 @@ function App() {
                         : Math.round(r.rates[k] * 100) + "% passed"}
                     </span>
                   ))}
+                  <Insights r={r} runs={runs} />
                   <h2>Evidence</h2>
                   {["pdf", "csv", "json"].map((f) => (
                     <button
@@ -321,6 +398,7 @@ function App() {
                         try {
                           const response = await fetch(
                             base + "/report/" + r.at + "/" + f,
+                            { headers: auth(), redirect: "error" },
                           );
                           if (!response.ok)
                             throw Error(

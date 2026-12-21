@@ -1,49 +1,81 @@
 # FAILFORGE
+**Break your software before your customers do.** A local resilience lab by Naman Goyal.
 
-Break your software before your customers do.
+Test explicitly authorized development endpoints, compare successive runs and explore a simulated store with six intentional defects. No cloud account, external key or billing required.
 
-Naman Goyal • Local resilience lab for HTTP services
-
-## Install and run
-Use Node 22 and Python 3.14. From the checkout run the following once.
+## Start on macOS
+Use Python 3.13 or 3.14 and Node 22. From the repository directory run the following for a fresh install.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 npm ci
+.venv/bin/python accounts.py owner
 ./start
 ```
 
-Restart with `./start`. Stop with Ctrl+C. Reserve ports 5173, 8712 and 8711.
-Open [Home](http://127.0.0.1:5173) and choose Run demo comparison. In Lab select either score to inspect evidence. History reopens the latest 100 runs. Export checks as PDF or CSV and full measurements as JSON.
+On a uv-created environment use `uv pip install -r requirements.txt` instead of pip. For an upgrade, keep the databases, update dependencies and create your first account once. The password prompt hides input. Use 12–128 characters. No default account exists. Add read-only access with `.venv/bin/python accounts.py teammate --role viewer`.
+
+Restart with `./start`. Stop with Ctrl+C. Use [the dashboard](http://127.0.0.1:5173) on literal loopback. Sign in and click **Run demo comparison**. Lab shows the two latest demo scores. Select one to view evidence, baseline samples and readiness. History lists the latest 100 runs. PDF includes the timeline and comparison, CSV exports assertions and JSON contains the full result. No real transactions occur.
 
 ## Architecture
 ```mermaid
 flowchart LR
- UI[React + Recharts] --> API[FastAPI 8712]
- CLI --> API
- API --> SQLAlchemy --> SQLite
- API --> HTTPX --> Store[Demo 8711]
- HTTPX --> Local[Registered GET]
- Store --> Ledger[(store.db)]
+ UI[React + Vite] --> Gate
+ CLI[Python CLI] --> Gate
+ Gate[FastAPI 8712 / session and role] --> Store[(SQLite projects, accounts, results)]
+ Gate --> Limits[Single suite / deadline and pacing]
+ Limits --> Adapter[HTTPX loopback adapter]
+ Adapter --> Demo[Demo 8711]
+ Adapter --> Local[Approved development route]
+ Demo --> Ledger[(SQLite ledger by mode)]
 ```
 
-## API and examples
-See [engine schemas](http://127.0.0.1:8712/docs) and [store schemas](http://127.0.0.1:8711/docs).
-Run `.venv/bin/python cli.py 2 10` for ten baseline requests against the corrected store. Exit 1 indicates failed checks. Exit 2 indicates usage or transport errors. Project 1 demonstrates defects.
+## Test your own service
+Stop the server before changing permitted routes. Only use an isolated development fixture you own. For example, if an existing fixture on port 9000 implements these exact routes, launch with
 
-Start with `FORGE_PORT=9000 ./start` to allow a service you own. Register in Projects or POST /projects with this JSON.
+```sh
+FORGE_ROUTES='GET:9000:/health,POST:9000:/test/echo' ./start
+```
+
+Under Projects, register the method, port and path. Search by name, method, port or path and filter by environment. The environment is a label. Create separate projects for separate environments. Edit a configuration to reuse it. Deleting a project retains history. The two built-in targets are protected.
+
+An example POST configuration follows. Only the body, headers, schema and expected value inputs take JSON in the form.
 
 ```json
-{"name":"Inventory","port":9000,"path":"/health","status":200,"field":"ok","expected":true}
+{
+  "name":"Checkout fixture","environment":"sandbox","method":"POST",
+  "port":9000,"path":"/test/echo","status":200,
+  "headers":{"X-Test":"checkout"},"body":{"quantity":1},
+  "field":"data.0.accepted","expected":true,
+  "response_schema":{"type":"object","required":["data"],"properties":{"data":{"type":"array"}}}
+}
 ```
 
-POST /run/3?n=5 with JSON {} using the returned ID. DELETE /active requests cancellation between calls. GET /runs returns newest first. GET /report/{at}/json accepts the run timestamp and also supports pdf and csv.
+GET, POST, PUT, PATCH and DELETE are supported. Writes require one sample and a matching route. The UI asks before sending. Any write can change fixture data. GET cannot carry a body. Legacy FORGE_PORT allows any validated GET path on one port. Prefer exact routes. The adapter never follows redirects. Headers support Accept, Accept-Language and restricted X- names. Use synthetic data only.
 
-## Interpretation
-Availability 25, recovery 25, performance 20, business logic 20 and handling 10. Multiply each weight by its passing fraction and sum. Untested categories contribute zero. Coverage sums tested weights. No score guarantees production safety.
+Dot paths traverse objects and zero-based arrays. Leave field empty to disable value checking. Values are JSON scalars with strict type checks. Supported schema keywords are type, properties, required, items, enum and boolean additionalProperties. No references or remote schema loading.
 
-Latency uses nearest ranks across baseline calls including errors. Performance requires every baseline assertion and P95 below 500 ms. Recovery measures the first healthy probe after simulated interruption including pacing. Timeout checks verify harness behavior. Only the store supports faults. The fixed path avoids malformed output. The demo uses a simple ledger for simulated users, orders, payments and subscriptions. Modes partition the ledger by mode and tests generate unique user IDs. Older ledger rows retain a legacy marker.
+## API and CLI
+See [API schemas](http://127.0.0.1:8712/docs) and [store schemas](http://127.0.0.1:8711/docs). POST /login accepts name and password. Send the returned opaque token in Authorization as Bearer on subsequent requests. GET /me reads the session, DELETE /logout revokes it. Use JSON for POST and PUT.
 
-## Roadmap
-Add project editing, nested assertions, repeated recovery probes and browser regression tests. Before commercial hosting, separate a local runner from an authenticated dashboard, isolate tenants, enforce quotas, encrypt stored reports and review retention. Pilot with opt-in teams before introducing billing.
+| Operation | Endpoint |
+|---|---|
+| Read or create configurations | GET or POST /projects |
+| Replace or delete a custom configuration | PUT or DELETE /projects/{id} |
+| Run a suite with an empty JSON object | POST /run/{id}?n=5 |
+| Cancel between calls | DELETE /active |
+| View recent runs and count | GET /runs and /total |
+| Export a stored result | GET /report/{at}/{json,csv,pdf} using lowercase format |
+
+Run `.venv/bin/python cli.py 2 10` for ten baseline samples against the corrected store. Use project 1 for defects. The CLI prompts for credentials or accepts FAILFORGE_TOKEN. Exit 0 means all assertions passed, 1 means a failed assertion and 2 means usage or transport failure.
+
+## What the numbers mean
+Weights are availability 25, recovery 25, performance 20, business logic 20 and handling 10. Multiply each by its passing fraction and sum. Untested categories contribute zero. Coverage sums tested weights. Custom endpoints currently cover up to 45 points. No score guarantees production safety.
+
+Percentiles use nearest ranks over all baseline calls. Performance requires all baseline contracts to pass and P95 below 500 ms. After a simulated 503, two consecutive healthy probes must succeed within five attempts. Time includes request pacing. Legacy runs used one probe. Only the store simulates faults. The defective version exercises payment and subscription replay, rollback, malformed JSON, database and dependency errors.
+
+Comparisons use the previous completed run of the same project ID. Changed assertions, configuration and machine load can affect results. The trend displays up to ten runs from recent history. Source revisions are not tracked.
+
+## Development
+See [testing instructions](CONTRIBUTING.md) and [security boundaries](SECURITY.md). Future work includes tenant isolation, secure secret injection, extended recovery probes for opt-in services, independent security review and browser testing on physical devices.

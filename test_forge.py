@@ -1,7 +1,13 @@
+import os
 import httpx, sys, subprocess, time, concurrent.futures
 import api
 
-c = httpx.Client(base_url="http://127.0.0.1:8712", trust_env=False, timeout=35)
+c = httpx.Client(
+    base_url="http://127.0.0.1:8712",
+    trust_env=False,
+    timeout=35,
+    headers={"Authorization": "Bearer " + os.environ["FAILFORGE_TOKEN"]},
+)
 
 
 def test_score():
