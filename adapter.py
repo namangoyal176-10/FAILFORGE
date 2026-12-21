@@ -60,6 +60,9 @@ class Project(BaseModel, extra="forbid", str_strip_whitespace=True):
     status: int = Field(default=200, ge=100, le=599)
     field: str = Field(default="ok", pattern=r"^[a-zA-Z0-9_.-]{0,128}$")
     expected: bool | int | str | float | None = True
+    scenarios: list[Literal["dependency", "timeout", "recovery", "business"]] = Field(
+        default_factory=list, max_length=4
+    )
     headers: dict[str, str] = Field(default_factory=dict, max_length=8)
     body: dict[str, Any] | None = None
     response_schema: dict[str, Any] = Field(default_factory=dict)
@@ -75,12 +78,18 @@ class Project(BaseModel, extra="forbid", str_strip_whitespace=True):
             raise ValueError()
         if self.method == "GET" and self.body is not None:
             raise ValueError()
+        if (
+            len(set(self.scenarios)) != len(self.scenarios)
+            or (self.scenarios and (self.method != "GET" or self.port == 8711))
+            or ("recovery" in self.scenarios and "dependency" not in self.scenarios)
+        ):
+            raise ValueError("Recovery requires dependency and adapters require GET")
         for key, value in self.headers.items():
             if (
                 not re.fullmatch(r"(?i:accept|accept-language|x-[a-z0-9-]{1,48})", key)
                 or not re.fullmatch(r"[ -~]{1,256}", value)
                 or key.lower().startswith(
-                    ("x-forwarded", "x-http", "x-original", "x-rewrite")
+                    ("x-forge-", "x-forwarded", "x-http", "x-original", "x-rewrite")
                 )
             ):
                 raise ValueError()
@@ -105,6 +114,22 @@ class Project(BaseModel, extra="forbid", str_strip_whitespace=True):
 
 
 def authorize(p):
+    import forge_link
+
+    if p.path == forge_link.PATH:
+        raise HTTPException(403, "Reserved adapter path")
+    if p.scenarios:
+        routes = os.environ.get("FORGE_ROUTES", "").split(",")
+        if not all(
+            f"GET:{p.port}:{path}" in routes for path in (p.path, forge_link.PATH)
+        ):
+            raise HTTPException(
+                403, "Explicitly approve the health and adapter routes in FORGE_ROUTES"
+            )
+        try:
+            forge_link.key(p.port)
+        except (OSError, ValueError, KeyError):
+            raise HTTPException(403, "Missing private local pairing")
     if p.port == 8711:
         if p.path in demo and p.method == "GET" and not p.headers:
             return

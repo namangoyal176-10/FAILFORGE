@@ -299,3 +299,35 @@ button:disabled {
   display: block;
   height: 100%;
 }
+.optin {
+  border-top: 1px solid var(--line);
+  margin-top: 26px;
+}
+.optin legend {
+  font-weight: 600;
+  padding-right: 10px;
+}
+.optin label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  cursor: pointer;
+}
+.optin input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  accent-color: #ff673d;
+  flex-shrink: 0;
+}
+.optin span span,
+.scenario-note {
+  font-size: 14px;
+  opacity: 0.85;
+}
+.revision-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  align-items: center;
+  margin-bottom: 12px;
+}

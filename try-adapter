@@ -1,0 +1,26 @@
+#!/bin/bash
+# Deliberately separate from normal startup. Grants access only to this sample.
+set -eu
+cd "$(dirname "$0")"
+umask 077
+.venv/bin/python - <<'PY'
+import socket
+for port in (5173,8711,8712,18992):
+    with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+        try:sock.bind(("127.0.0.1",port))
+        except OSError:raise SystemExit(f"Port {port} is busy. Stop the running service first.")
+PY
+FORGE_LINKS=$(mktemp -d)
+export FORGE_LINKS
+unset FORGE_PORT
+export FORGE_ROUTES="GET:18992:/health,GET:18992:/__failforge"
+cleanup() {
+  if [[ -n "${fixture:-}" ]]; then kill "$fixture" 2>/dev/null || true; fi
+  rm -f "$FORGE_LINKS/18992.key"
+  rmdir "$FORGE_LINKS"
+}
+trap cleanup EXIT
+.venv/bin/python forge_link.py 18992
+.venv/bin/uvicorn example_service:app --host 127.0.0.1 --port 18992 --no-proxy-headers & fixture=$!
+./start

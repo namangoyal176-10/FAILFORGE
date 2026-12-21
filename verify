@@ -4,29 +4,36 @@ cd "$(dirname "$0")"
 # Never submit test credentials to a server already listening on a test port.
 .venv/bin/python - "${1:-}" <<'CHECK'
 import socket,sys
-for port in [8711,8712,18991]+([5173] if sys.argv[1]=="browser" else []):
+for port in [8711,8712,18991,18992]+([5173] if sys.argv[1]=="browser" else []):
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
         try:s.bind(("127.0.0.1",port))
         except OSError:raise SystemExit(f"Port {port} is busy. Stop the local app before verification.")
 CHECK
 workspace=$(mktemp -d)
-trap 'for pid in ${backend:-} ${store:-}; do kill "$pid" 2>/dev/null || true; done; if [ -n "${ui:-}" ]; then kill "$ui" 2>/dev/null || true; fi; rm -rf "$workspace"' EXIT
+trap 'for pid in ${backend:-} ${store:-} ${fixture:-}; do kill "$pid" 2>/dev/null || true; done; if [ -n "${ui:-}" ]; then kill "$ui" 2>/dev/null || true; fi; rm -rf "$workspace"' EXIT
 cp *.py "$workspace"
 ln -s "$PWD/.venv" "$workspace/.venv"
 root=$PWD
 cd "$workspace"
 export QA_PASSWORD=$(.venv/bin/python -c 'import secrets;print(secrets.token_urlsafe(24))')
-export FORGE_ROUTES="GET:18991:/fixture,POST:18991:/fixture,PUT:18991:/fixture,PATCH:18991:/fixture,DELETE:18991:/fixture"
+export FORGE_LINKS="$workspace/private"
+mkdir -m 700 "$FORGE_LINKS"
+.venv/bin/python forge_link.py 18992
+git init -q
+git add example_service.py
+git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm fixture
+export FORGE_ROUTES="GET:18992:/health,GET:18992:/__failforge,GET:18991:/fixture,POST:18991:/fixture,PUT:18991:/fixture,PATCH:18991:/fixture,DELETE:18991:/fixture"
 unset FORGE_PORT
 .venv/bin/python -c 'import accounts,os; accounts.provision("reader",os.environ["QA_PASSWORD"],"viewer")'
+.venv/bin/uvicorn example_service:app --host 127.0.0.1 --port 18992 --log-level warning & fixture=$!
 .venv/bin/uvicorn demo:app --port 8711 --log-level warning & store=$!
 .venv/bin/uvicorn api:app --port 8712 --log-level warning & backend=$!
 for i in {1..60}; do
  if curl -sf http://127.0.0.1:8712/openapi.json >/dev/null && curl -sf http://127.0.0.1:8711/fixed/health >/dev/null; then break; fi
  sleep .2
 done
-kill -0 "$backend" "$store"
+kill -0 "$backend" "$store" "$fixture"
 if [[ "${1:-}" == browser ]]; then
  cd "$root"
  node_modules/.bin/vite --host 127.0.0.1 --strictPort & ui=$!

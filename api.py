@@ -5,7 +5,8 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import create_engine, text
-import accounts
+import accounts, forge_link, hashlib, re
+from pathlib import Path
 from adapter import Project, authorize, demo, lookup, missing, Draft202012Validator
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -221,6 +222,10 @@ async def run(pid: int, n: int = 5):
             raise HTTPException(408, "Run exceeded 30 seconds")
         if stop.is_set():
             raise HTTPException(409, "Cancelled")
+        signature = hashlib.sha256(
+            json.dumps(config.model_dump(exclude={"name"}), sort_keys=True).encode()
+        ).hexdigest()
+        result["configuration"] = signature
         old = sql(
             "select data from runs where json_extract(data,'$.pid')=:i order by id desc limit 1",
             i=pid,
@@ -230,6 +235,13 @@ async def run(pid: int, n: int = 5):
             prior = {x["test"]: x["passed"] for x in prev["checks"]}
             result["comparison"] = dict(
                 at=prev["at"],
+                revision=prev.get("revision"),
+                baseline_samples=len(prev["samples"]),
+                same_config=prev.get("configuration") == signature
+                if "configuration" in prev
+                else None,
+                added=[x["test"] for x in result["checks"] if x["test"] not in prior],
+                removed=sorted(prior.keys() - {x["test"] for x in result["checks"]}),
                 score_delta=round(result["score"] - prev["score"], 1),
                 p95_delta=round(result["P95"] - prev["P95"], 2),
                 regressions=[
@@ -258,20 +270,41 @@ async def execute(client, p, n):
     recovery = None
     path = p["path"]
 
-    async def call(query="", event=None):
+    scenarios = p.get("scenarios", [])
+    commit = None
+    source = None
+    if p["port"] == 8711:
+        commit = forge_link.revision(Path(__file__).parent)
+        source = "FAILFORGE checkout"
+    elif not scenarios:
+        folder = os.getenv("FORGE_REPO_" + str(p["port"]))
+        if folder and os.path.isabs(folder):
+            commit = forge_link.revision(folder)
+            source = "Configured checkout"
+
+    async def call(query="", event=None, probe_headers=None):
         global last
         await asyncio.sleep(max(0, last + 0.105 - time.monotonic()))
         if stop.is_set():
             raise HTTPException(409, "Cancelled")
         last = time.monotonic()
-        route = path.replace("/health", "/events") if event else path + query
+        route = (
+            forge_link.PATH
+            if probe_headers
+            else path.replace("/health", "/events")
+            if event
+            else path + query
+        )
         try:
             async with asyncio.timeout(0.8):
                 async with client.stream(
                     "POST" if event else p.get("method", "GET"),
                     f"http://127.0.0.1:{p['port']}" + route,
                     json=event if event else p.get("body"),
-                    headers={**p.get("headers", {}), "Accept-Encoding": "identity"},
+                    headers={
+                        **(probe_headers or p.get("headers", {})),
+                        "Accept-Encoding": "identity",
+                    },
                 ) as r:
                     body = bytearray()
                     async for chunk in r.aiter_raw():
@@ -314,6 +347,46 @@ async def execute(client, p, n):
             )
         )
 
+    if scenarios:
+        try:
+            secret = forge_link.key(p["port"])
+        except (OSError, KeyError, ValueError):
+            raise HTTPException(403, "Pairing unavailable")
+
+        async def probe(action):
+            headers = forge_link.challenge(secret, p["port"], action)
+            status, envelope = await call(probe_headers=headers)
+            if status != 200 or not forge_link.verified(
+                secret, p["port"], headers, envelope
+            ):
+                raise HTTPException(
+                    409,
+                    "Adapter unavailable or signature invalid. Check port, pairing and opt-in.",
+                )
+            result = envelope["result"]
+            for k in ("status", "count", "second", "after"):
+                if k in result and (
+                    type(result[k]) is not int or not 0 <= result[k] <= 1000000
+                ):
+                    raise HTTPException(409, "Invalid adapter evidence")
+            return result
+
+        hello = await probe("hello")
+        if (
+            not isinstance(hello.get("enabled"), list)
+            or not all(isinstance(item, str) for item in hello["enabled"])
+            or not set(scenarios).issubset(hello["enabled"])
+        ):
+            raise HTTPException(
+                403, "Application has not enabled every selected scenario"
+            )
+        commit = hello.get("revision")
+        if commit is not None and (
+            not isinstance(commit, str)
+            or not re.fullmatch(r"[0-9a-f]{40}([0-9a-f]{24})?", commit)
+        ):
+            raise HTTPException(409, "Invalid adapter revision")
+        source = "Adapter startup"
     good = status_hits = field_hits = 0
     for i in range(n):
         code, data = await call()
@@ -443,9 +516,71 @@ async def execute(client, p, n):
                 f"HTTP {code}, rows {data.get('count') if type(data.get('count')) is int else 'unknown'} / expected {expected}",
                 "Possible missing atomicity. Roll back aborted writes and enforce unique request keys.",
             )
+    if scenarios:
+        for action, target in [("dependency", 503), ("timeout", 504)]:
+            if action not in scenarios:
+                continue
+            observed = await probe(action)
+            elapsed = round((time.monotonic() - last) * 1000, 2)
+            passed = (
+                observed.get("invoked") is True
+                and (action != "timeout" or observed.get("cancelled") is True)
+                and observed.get("status") == target
+                and observed.get("count") == 0
+            )
+            check(
+                "Handling",
+                "Adapter " + action,
+                passed,
+                f"HTTP {observed.get('status', 'unknown')} / expected {target}, rows {observed.get('count', 'unknown')}, {elapsed} ms"
+                + (
+                    f", dependency cancelled: {observed.get('cancelled') is True}"
+                    if action == "timeout"
+                    else ""
+                ),
+                "Verify the injected dependency is called, errors are mapped and failed writes roll back.",
+            )
+            if action == "dependency" and "recovery" in scenarios:
+                start = time.monotonic()
+                consecutive = 0
+                for _ in range(5):
+                    ready = (await probe("recovery")).get("ready") is True
+                    elapsed = round((time.monotonic() - start) * 1000, 2)
+                    timeline.append(dict(ms=elapsed, status="probe", ready=ready))
+                    consecutive = consecutive + 1 if ready else 0
+                    if consecutive == 2:
+                        if passed:
+                            recovery = elapsed
+                        break
+                check(
+                    "Recovery",
+                    "Adapter recovery",
+                    recovery is not None,
+                    f"{len(timeline)} probes, confirmed after {recovery} ms"
+                    if recovery
+                    else "Outage or sustained readiness unverified",
+                    "Confirm the injected failure and check for two consecutive healthy readiness probes.",
+                )
+        if "business" in scenarios:
+            evidence = await probe("business")
+            valid = (
+                evidence.get("invoked") is True
+                and all(evidence.get(k) in (200, 201) for k in ("status", "second"))
+                and evidence.get("count") == evidence.get("after") == 1
+            )
+            check(
+                "Business",
+                "Adapter duplicate replay",
+                valid,
+                f"Rows after first request: {evidence.get('count', 'unknown')}, after replay: {evidence.get('after', 'unknown')}",
+                "Check idempotency keys and unique constraints in the isolated transaction.",
+            )
     rates, coverage, total = score(checks)
     return dict(
         project=p["name"],
+        revision=commit,
+        revision_source=source if commit else None,
+        scenarios=scenarios,
         environment=p.get("environment", "local"),
         method=p.get("method", "GET"),
         timeline=timeline,
@@ -480,6 +615,9 @@ def report(at: float, fmt: Literal["json", "csv", "pdf"]):
         for line in (
             [
                 "FAILFORGE / " + r["project"],
+                "Revision " + (r.get("revision") or "untracked"),
+                "Scenarios " + (", ".join(r.get("scenarios", [])) or "standard suite"),
+                f"Environment {r.get('environment', 'local')}   Samples {len(r['samples'])}   Recovery {r.get('recovery')} ms",
                 f"Score {r['score']} / 100   Coverage {r['coverage']}%   P95 {r['P95']} ms",
             ]
             + [f"Readiness {item}" for item in r.get("timeline", [])]
@@ -496,9 +634,23 @@ def report(at: float, fmt: Literal["json", "csv", "pdf"]):
         return Response(buf.getvalue(), media_type="application/pdf")
     if fmt == "csv":
         s = io.StringIO()
-        w = csv.DictWriter(s, fieldnames=r["checks"][0])
+        meta = {
+            "revision": r.get("revision") or "untracked",
+            "previous_revision": r.get("comparison", {}).get("revision") or "untracked",
+            "recovery_ms": r.get("recovery"),
+            "scenarios": ",".join(r.get("scenarios", [])),
+        }
+        w = csv.DictWriter(s, fieldnames=[*r["checks"][0], *meta, "regression"])
         w.writeheader()
-        w.writerows(r["checks"])
+        for item in r["checks"]:
+            w.writerow(
+                {
+                    **item,
+                    **meta,
+                    "regression": item["test"]
+                    in r.get("comparison", {}).get("regressions", []),
+                }
+            )
         return Response(s.getvalue(), media_type="text/csv")
     return r
 

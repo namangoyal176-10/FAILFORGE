@@ -195,6 +195,32 @@ try {
     await button(/Cancel/).waitFor();
     await button(/Run suite/).waitFor();
     assert.equal(await total(page), before + 4);
+    await click("Connect");
+    await page.getByRole("heading", { name: "Connect a local app" }).waitFor();
+    await fit();
+    await click("Open projects");
+    await page
+      .getByLabel("Start from a saved configuration")
+      .selectOption("-1");
+    await page.getByLabel("name", { exact: true }).fill("Linked " + width);
+    assert.equal(
+      await page.locator('input[name="scenarios"]:checked').count(),
+      4,
+    );
+    await fit();
+    await click("Register");
+    await page.getByText("Paired scenarios", { exact: true }).waitFor();
+    await page.getByLabel("Requests").fill("2");
+    for (let run = 0; run < 2; run++) {
+      await click(/Run suite/);
+      await button(/Cancel/).waitFor();
+      await button(/Run suite/).waitFor();
+      await page.getByText(/Adapter startup/).waitFor();
+      await page.getByText(/Adapter duplicate replay/).waitFor();
+    }
+    await page.getByText("Same test configuration.", { exact: true }).waitFor();
+    await fit();
+    await audit();
     await page.reload();
     await page.getByRole("button", { name: "History" }).click();
     await page.locator("article button").first().waitFor();

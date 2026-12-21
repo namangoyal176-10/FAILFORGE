@@ -37,8 +37,13 @@ flowchart LR
  Limits --> Adapter[HTTPX loopback adapter]
  Adapter --> Demo[Demo 8711]
  Adapter --> Local[Approved development route]
+ Adapter --> Signed[Signed scenario probes]
+ Signed --> Callbacks[Opt-in FastAPI sandbox and readiness callbacks]
  Demo --> Ledger[(SQLite ledger by mode)]
 ```
+
+## Connect an application
+Read the [step-by-step connection guide](CONNECT.md) or choose **Connect** in the dashboard. To try the signed FastAPI adapter, stop the normal launcher, run `./try-adapter` and register the **Paired checkout example** template. No external credentials are needed. The fixture is deliberately separate from normal startup.
 
 ## Test your own service
 Stop the server before changing permitted routes. Only use an isolated development fixture you own. For example, if an existing fixture on port 9000 implements these exact routes, launch with
@@ -80,11 +85,11 @@ See [API schemas](http://127.0.0.1:8712/docs) and [store schemas](http://127.0.0
 Run `.venv/bin/python cli.py 2 10` for ten baseline samples against the corrected store. Use project 1 for defects. The CLI prompts for credentials or accepts FAILFORGE_TOKEN. Exit 0 means all assertions passed, 1 means a failed assertion and 2 means usage or transport failure.
 
 ## What the numbers mean
-Weights are availability 25, recovery 25, performance 20, business logic 20 and handling 10. Multiply each by its passing fraction and sum. Untested categories contribute zero. Coverage sums tested weights. Custom endpoints currently cover up to 45 points. No score guarantees production safety.
+Weights are availability 25, recovery 25, performance 20, business logic 20 and handling 10. Multiply each by its passing fraction and sum. Untested categories contribute zero. Coverage sums tested weights. Ordinary HTTP checks cover up to 45 points. Selecting all four paired scenarios can cover 100. No score guarantees production safety.
 
-Percentiles use nearest ranks over all baseline calls. Performance requires all baseline contracts to pass and P95 below 500 ms. After a simulated 503, two consecutive healthy probes must succeed within five attempts. Time includes request pacing. Legacy runs used one probe. Only the store simulates faults. The defective version exercises payment and subscription replay, rollback, malformed JSON, database and dependency errors.
+Percentiles use nearest ranks over all baseline calls. Performance requires all baseline contracts to pass and P95 below 500 ms. After a simulated 503, two consecutive healthy probes must succeed within five attempts. Time includes request pacing. Legacy runs used one probe. The store and explicitly paired development adapters simulate faults. The defective version exercises payment and subscription replay, rollback, malformed JSON, database and dependency errors.
 
-Comparisons use the previous completed run of the same project ID. Changed assertions, configuration and machine load can affect results. The trend displays up to ten runs from recent history. Source revisions are not tracked.
+Comparisons use the previous completed run of the same project ID. Changed assertions, configuration and machine load can affect results. The trend displays up to ten runs from recent history. Runs include Git HEAD when available and highlight changes in the contract and sample count. Older runs remain readable.
 
 ## Development
-See [testing instructions](CONTRIBUTING.md) and [security boundaries](SECURITY.md). Future work includes tenant isolation, secure secret injection, extended recovery probes for opt-in services, independent security review and browser testing on physical devices.
+See [testing instructions](CONTRIBUTING.md) and [security boundaries](SECURITY.md). Future work includes tenant isolation, secure secret injection, independent security review and browser testing on physical devices.

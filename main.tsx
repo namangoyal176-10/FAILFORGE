@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 const Latency = React.lazy(() => import("./Latency"));
 import "./style.css";
 import { Account, type Mode } from "./Account";
-import { Projects, Insights } from "./Workspace";
+import { Projects, Insights, Connect } from "./Workspace";
 const auth = () => ({
   Authorization: "Bearer " + (sessionStorage.getItem("session") || ""),
 });
@@ -49,8 +49,13 @@ function App() {
     window.addEventListener("expired", expired);
     async function boot() {
       try {
-        if (sessionStorage.getItem("session")) set(await api("/me"));
-        else if ((await api("/setup/status")).setup) move("setup");
+        if (sessionStorage.getItem("session")) {
+          try {
+            set(await api("/me"));
+          } catch (err) {
+            if (sessionStorage.getItem("session")) throw err;
+          }
+        } else if ((await api("/setup/status")).setup) move("setup");
       } catch {
         notify(
           "Unable to restore access. Check that the local API is running and refresh.",
@@ -152,9 +157,14 @@ function Dashboard({
     P(projects);
     R(runs);
     setTotal(count);
+    return runs;
   }
   useEffect(() => {
-    load().catch((e) => E(String(e)));
+    load()
+      .then((items) => {
+        if (items.length) I(items[0].pid);
+      })
+      .catch((e) => E(String(e)));
   }, []);
   async function run(compare = false) {
     if (
@@ -193,7 +203,8 @@ function Dashboard({
       B(false);
     }
   }
-  const r = runs[index],
+  const r =
+      runs[index]?.pid === id ? runs[index] : runs.find((x) => x.pid === id),
     passed = r?.checks.filter((c: any) => c.passed).length;
   return (
     <div className={light ? "light" : ""}>
@@ -208,19 +219,21 @@ function Dashboard({
             </svg>
             FAILFORGE
           </strong>
-          {["Home", "Lab", "History", "Projects", "Plans"].map((x) => (
-            <button
-              key={x}
-              aria-current={page === x ? "page" : undefined}
-              className={page === x ? "active" : ""}
-              onClick={() => {
-                E("");
-                go(x);
-              }}
-            >
-              {x}
-            </button>
-          ))}
+          {["Home", "Lab", "History", "Projects", "Connect", "Plans"].map(
+            (x) => (
+              <button
+                key={x}
+                aria-current={page === x ? "page" : undefined}
+                className={page === x ? "active" : ""}
+                onClick={() => {
+                  E("");
+                  go(x);
+                }}
+              >
+                {x}
+              </button>
+            ),
+          )}
           <button onClick={() => toggle(!light)}>
             {light ? "☾ Dark" : "☼ Light"}
           </button>
@@ -258,7 +271,10 @@ function Dashboard({
                 Run demo comparison ↗
               </button>{" "}
               <button onClick={() => go("Projects")}>Add project</button>
+              <button onClick={() => go("Connect")}>Connection guide</button>
             </section>
+          ) : page === "Connect" ? (
+            <Connect next={() => go("Projects")} />
           ) : page === "Plans" ? (
             <>
               <h2>Proposed future plans</h2>
@@ -280,14 +296,18 @@ function Dashboard({
                   data,
                 );
                 I(saved);
-                await load();
+                const recent = await load();
+                S(recent.findIndex((x) => x.pid === saved));
                 E("");
                 go("Lab");
               }}
               remove={async (pid) => {
                 await api("/projects/" + pid, "DELETE");
-                if (pid === id) I(1);
-                await load();
+                const recent = await load();
+                if (pid === id) {
+                  I(1);
+                  S(recent.findIndex((x) => x.pid === 1));
+                }
               }}
             />
           ) : page === "History" ? (
@@ -297,13 +317,18 @@ function Dashboard({
                 <article key={x.at}>
                   <button
                     onClick={() => {
-                      I(projects.some((p) => p.id === x.pid) ? x.pid : 1);
+                      I(x.pid);
                       S(i);
                       go("Lab");
                     }}
                   >
                     {x.project} / {new Date(x.at * 1000).toLocaleString()} →{" "}
-                    {x.score} pts
+                    {x.score} pts · {x.revision?.slice(0, 10) || "Untracked"}
+                    {x.comparison?.regressions?.length > 0
+                      ? " · " +
+                        x.comparison.regressions.length +
+                        " new failures"
+                      : ""}
                   </button>
                 </article>
               ))}
@@ -315,8 +340,16 @@ function Dashboard({
                   aria-label="Target project"
                   disabled={busy}
                   value={id}
-                  onChange={(e) => I(+e.target.value)}
+                  onChange={(e) => {
+                    I(+e.target.value);
+                    S(runs.findIndex((x) => x.pid === +e.target.value));
+                  }}
                 >
+                  {!target && (
+                    <option disabled value={id}>
+                      Archived project
+                    </option>
+                  )}
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -345,7 +378,11 @@ function Dashboard({
                   </button>
                 ) : (
                   <>
-                    <button className="primary" onClick={() => run()}>
+                    <button
+                      disabled={!target}
+                      className="primary"
+                      onClick={() => run()}
+                    >
                       Run suite ↗
                     </button>
                     <button onClick={() => run(true)}>Compare demos</button>
@@ -370,9 +407,34 @@ function Dashboard({
                   );
                 })}
               </div>
+              {target?.scenarios?.length > 0 && (
+                <article>
+                  <b>Paired scenarios</b> · {target.scenarios.join(" · ")}
+                  <div>
+                    Each run verifies the app signature and its approved
+                    scenarios.
+                  </div>
+                </article>
+              )}
               {r ? (
                 <section key={r.at}>
                   <h2>{r.project}</h2>
+                  {r.comparison && (
+                    <div className="revision-strip">
+                      <code>
+                        {r.comparison.revision?.slice(0, 10) || "Untracked"} →{" "}
+                        {r.revision?.slice(0, 10) || "Untracked"}
+                      </code>
+                      <b
+                        className={
+                          r.comparison.regressions.length ? "fail" : "pass"
+                        }
+                      >
+                        {r.comparison.regressions.length} new failures
+                      </b>
+                      <span>{r.comparison.fixed.length} fixed</span>
+                    </div>
+                  )}
                   {new Date(r.at * 1000).toLocaleString()}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     {Object.entries({
