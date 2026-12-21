@@ -2,6 +2,7 @@ import React, { useState as state, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 const Latency = React.lazy(() => import("./Latency"));
 import "./style.css";
+import { Account, type Mode } from "./Account";
 import { Projects, Insights } from "./Workspace";
 const auth = () => ({
   Authorization: "Bearer " + (sessionStorage.getItem("session") || ""),
@@ -18,93 +19,114 @@ async function api(path: string, method = "GET", body?: unknown) {
     sessionStorage.removeItem("session");
     window.dispatchEvent(new Event("expired"));
   }
-  if (!res.ok)
-    throw Error(
-      "HTTP " + res.status + " • " + JSON.stringify((await res.json()).detail),
-    );
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => null))?.detail;
+    if (["/login", "/setup", "/recover", "/password"].includes(path)) {
+      if (path === "/login" && res.status === 422)
+        throw Error("Check your username and password.");
+      throw Error(detail || "Request denied. Please try again.");
+    }
+    throw Error("HTTP " + res.status + " • " + (detail || "Request failed"));
+  }
   return res.json();
 }
 function App() {
   const [user, set] = state<any>(null),
-    [error, E] = state(""),
-    [loading, L] = state(!!sessionStorage.getItem("session"));
+    [mode, move] = state<Mode>("login"),
+    [notice, notify] = state(""),
+    [name, setName] = state(""),
+    [loading, load] = state(true);
+  function clear() {
+    sessionStorage.removeItem("session");
+    set(null);
+    move("login");
+  }
   useEffect(() => {
-    const expired = () => set(null);
+    const expired = () => {
+      clear();
+      notify("Session expired. Please sign in again.");
+    };
     window.addEventListener("expired", expired);
-    if (sessionStorage.getItem("session"))
-      api("/me")
-        .then(set)
-        .catch((e) => E(String(e)))
-        .finally(() => L(false));
+    async function boot() {
+      try {
+        if (sessionStorage.getItem("session")) set(await api("/me"));
+        else if ((await api("/setup/status")).setup) move("setup");
+      } catch {
+        notify(
+          "Unable to restore access. Check that the local API is running and refresh.",
+        );
+      } finally {
+        load(false);
+      }
+    }
+    boot();
     return () => window.removeEventListener("expired", expired);
   }, []);
-  if (user)
+  if (loading)
+    return (
+      <main className="min-h-screen account" role="status">
+        Opening workspace…
+      </main>
+    );
+  if (user && mode !== "password")
     return (
       <Dashboard
         user={user}
+        change={() => {
+          notify("");
+          move("password");
+        }}
         logout={async () => {
           try {
             await api("/logout", "DELETE");
+            notify("Signed out.");
+          } catch {
+            notify(
+              "Local session cleared. Server sign-out could not be verified.",
+            );
           } finally {
-            sessionStorage.removeItem("session");
-            set(null);
+            clear();
+            setName("");
           }
         }}
       />
     );
   return (
-    <main className="min-h-screen grid place-items-center p-5">
-      <form
-        className="max-w-lg w-full"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const data = Object.fromEntries(new FormData(e.currentTarget));
-          L(true);
-          E("");
-          try {
-            const result = await api("/login", "POST", data);
-            sessionStorage.setItem("session", result.token);
-            set(result);
-          } catch (e) {
-            E(String(e));
-          } finally {
-            L(false);
-          }
-        }}
-      >
-        <strong>FAILFORGE</strong>
-        <small>LOCAL WORKSPACE</small>
-        <h2>Sign in</h2>
-        <label>
-          Username
-          <input name="name" autoComplete="username" required />
-        </label>
-        <label>
-          Password
-          <input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            required
-          />
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button className="primary" disabled={loading}>
-          {loading ? "Checking…" : "Sign in"}
-        </button>
-        <p>
-          First visit? Create your account in Terminal from the project folder.
-        </p>
-        <code>.venv/bin/python accounts.py owner</code>
-      </form>
-    </main>
+    <Account
+      key={mode}
+      mode={mode}
+      name={user?.name || name}
+      notice={notice}
+      move={(m) => {
+        notify("");
+        move(m);
+      }}
+      submit={async (data) => {
+        const result = await api("/" + mode, "POST", data);
+        if (mode === "login") {
+          sessionStorage.setItem("session", result.token);
+          set(result);
+          notify("");
+          return;
+        }
+        setName(data.name || user?.name || "");
+        clear();
+        notify(
+          mode === "setup"
+            ? "Owner account created. Sign in to continue."
+            : "Password updated. Sign in with your new password.",
+        );
+      }}
+    />
   );
 }
 function Dashboard({
   user,
+  change,
   logout,
 }: {
   user: any;
+  change: () => void;
   logout: () => Promise<void>;
 }) {
   const owner = user.role === "owner";
@@ -201,6 +223,9 @@ function Dashboard({
           ))}
           <button onClick={() => toggle(!light)}>
             {light ? "☾ Dark" : "☼ Light"}
+          </button>
+          <button onClick={change} disabled={busy}>
+            Change password
           </button>
           <button onClick={logout}>Sign out · {user.name}</button>
         </aside>

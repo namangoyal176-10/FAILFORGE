@@ -77,7 +77,7 @@ try {
     await page.getByLabel("Username").fill("qa");
     await page.getByLabel("Password").fill(process.env.QA_PASSWORD);
     await click("Sign in");
-    await page.locator("h1").waitFor();
+    await page.getByRole("button", { name: "Home", exact: true }).waitFor();
     await page.addScriptTag({ path: "node_modules/axe-core/axe.min.js" });
     const audit = async () => {
       const violations = await page.evaluate(async () =>

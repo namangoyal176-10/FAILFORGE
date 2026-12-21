@@ -10,11 +10,20 @@ Use Python 3.13 or 3.14 and Node 22. From the repository directory run the follo
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 npm ci
-.venv/bin/python accounts.py owner
 ./start
 ```
 
-On a uv-created environment use `uv pip install -r requirements.txt` instead of pip. For an upgrade, keep the databases, update dependencies and create your first account once. The password prompt hides input. Use 12–128 characters. No default account exists. Add read-only access with `.venv/bin/python accounts.py teammate --role viewer`.
+On a uv-created environment use `uv pip install -r requirements.txt` instead of pip. For an upgrade, retain your databases and update dependencies. Existing accounts can sign in directly.
+
+## First owner and local recovery
+
+1. Open [FAILFORGE](http://127.0.0.1:5173). An unclaimed workspace displays **Set up your workspace**.
+2. In a second terminal in the project directory, run `.venv/bin/python accounts.py --setup-token`. Keep the printed value private.
+3. Paste the token into the website. Choose a username and confirm a unique passphrase of 15–128 characters with at least six distinct characters. Create the account and sign in. Owner registration closes immediately.
+
+Use **Change password** in the sidebar to change your own password. If locked out, choose **Forgot password?**, enter your exact username and run `.venv/bin/python accounts.py --recover=USERNAME` from the same directory, replacing USERNAME. Enter that token and a new passphrase on the website. Changing or resetting your password revokes all of your sessions.
+
+Tokens expire in ten minutes. Generating a new token replaces the previous one for that purpose and account. There is no default password. Keep terminal access restricted. To add a read-only viewer, use `.venv/bin/python accounts.py teammate --role viewer`.
 
 Restart with `./start`. Stop with Ctrl+C. Use [the dashboard](http://127.0.0.1:5173) on literal loopback. Sign in and click **Run demo comparison**. Lab shows the two latest demo scores. Select one to view evidence, baseline samples and readiness. History lists the latest 100 runs. PDF includes the timeline and comparison, CSV exports assertions and JSON contains the full result. No real transactions occur.
 

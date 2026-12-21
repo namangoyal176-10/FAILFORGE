@@ -33,6 +33,9 @@ async def guard(request: Request, call_next):
             )
     if request.method != "OPTIONS" and request.url.path not in (
         "/login",
+        "/setup",
+        "/setup/status",
+        "/recover",
         "/docs",
         "/openapi.json",
         "/redoc",
@@ -44,7 +47,7 @@ async def guard(request: Request, call_next):
         if (
             user["role"] != "owner"
             and request.method != "GET"
-            and request.url.path != "/logout"
+            and request.url.path not in ("/logout", "/password")
         ):
             return JSONResponse({"detail": "Owner access required"}, status_code=403)
         request.state.user = user
@@ -54,6 +57,10 @@ async def guard(request: Request, call_next):
 
 
 app.post("/login")(accounts.login)
+app.get("/setup/status")(accounts.status)
+app.post("/setup")(accounts.setup)
+app.post("/recover")(accounts.recover)
+app.post("/password")(accounts.change)
 
 
 @app.get("/me")

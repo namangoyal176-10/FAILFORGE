@@ -10,6 +10,6 @@ npm run build
 
 The verification script creates temporary SQLite databases and random QA credentials, starts loopback processes and removes its workspace on exit. Never point tests at production. The write-method tests target only a disposable in-process HTTP fixture. Raw pytest expects the verification harness.
 
-The browser suite uses installed Chrome by default. For Firefox, install its Playwright build with node_modules/.bin/playwright-core install firefox and run QA_BROWSER=firefox ./verify browser. CI runs both variants. Each checks three viewport sizes and uses axe-core on Home and Lab.
+The browser suite uses installed Chrome by default. For Firefox, install its Playwright build with node_modules/.bin/playwright-core install firefox and run QA_BROWSER=firefox ./verify browser. CI runs both variants. Each checks three viewport sizes and uses axe-core on Home and Lab. The account lifecycle suite also exercises owner registration, sign-in, password changes, recovery and sign-out with desktop and mobile layout checks.
 
 Keep adapter restrictions in adapter.py, session handling in accounts.py and assertion logic in api.py. Add regression cases for failures as well as corrected behavior. Never commit databases, tokens, environment files or private reports.
