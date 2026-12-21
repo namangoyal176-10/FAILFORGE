@@ -162,6 +162,20 @@ try {
     await page
       .getByText("Readiness after interruption", { exact: true })
       .waitFor();
+    if (process.env.QA_CAPTURE === "1" && width !== 768) {
+      const desktop = width === 1440;
+      await page.setViewportSize({ width, height: desktop ? 1120 : 1080 });
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo(0, 0);
+      });
+      await page.mouse.move(0, 0);
+      await page.screenshot({
+        path: `captures/${desktop ? "desktop" : "mobile"}.png`,
+        animations: "disabled",
+      });
+      await page.setViewportSize({ width, height });
+    }
     await click(/broken · 80.7/);
     await page.getByRole("heading", { name: "Forge Store broken" }).waitFor();
     await click(/fixed · 100/);

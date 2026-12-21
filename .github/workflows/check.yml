@@ -29,3 +29,12 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt -r requirements-examples.txt
           ./verify browser
+        env:
+          QA_CAPTURE: ${{ matrix.browser == 'chrome' && '1' || '0' }}
+      - uses: actions/upload-artifact@v4
+        if: matrix.browser == 'chrome'
+        with:
+          name: synthetic-views
+          path: captures/*.png
+          if-no-files-found: error
+          retention-days: 3
