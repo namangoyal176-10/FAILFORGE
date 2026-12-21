@@ -28,10 +28,11 @@ jobs:
       - run: |
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt -r requirements-examples.txt
+          node portfolio-test.mjs
           ./verify browser
         env:
           QA_CAPTURE: ${{ matrix.browser == 'chrome' && '1' || '0' }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: matrix.browser == 'chrome'
         with:
           name: synthetic-views

@@ -6,6 +6,15 @@
 
 Test explicitly authorized development endpoints, compare successive runs and explore a simulated store with six intentional defects. No cloud account, external key or billing required.
 
+## Explore the beta
+
+[Interactive portfolio](https://namangoyal176-10.github.io/FAILFORGE/) · [Download the beta](https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.0.0-beta.1) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
+
+The public demo uses illustrative values in the browser. These Chrome captures show the local test lab running synthetic Forge Store comparisons in a disposable workspace.
+
+<a href="docs/desktop.png"><img src="docs/desktop.png" width="76%" alt="Desktop comparison showing resilience scores and baseline latency"></a>
+<a href="docs/mobile.png"><img src="docs/mobile.png" width="20%" alt="Mobile test lab showing comparison controls and results"></a>
+
 ## QUANTENGINE case study
 
 A signed FastAPI adapter scored 100/100 in six runs. An additional SQLite fault test revealed a plain 500 from the health endpoint. A patch in an isolated copy produced structured 503 JSON while all 120 healthy samples across both phases passed. Six duplicate paper requests added zero extra fills.

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Compare two versions of a checkout, inspect failure evidence and measure recovery with FAILFORGE, a local developer beta by Naman Goyal.">
+<title>FAILFORGE — Local resilience testing</title>
+<link rel="stylesheet" href="site.css">
+<script src="demo.js" defer></script>
+</head>
+<body>
+<header><a class="brand" href="#top"><span aria-hidden="true">⫽</span> FAILFORGE</a>
+<nav><a href="#demo">Demo</a><a href="#product">Workspace</a><a href="#install">Install</a><a href="https://github.com/namangoyal176-10/FAILFORGE">GitHub ↗</a></nav></header>
+<main id="top">
+<section class="hero">
+<div><small>Developer beta　/　v1.0.0-beta.1</small>
+<h1>Break your<br>software <em>first.</em></h1>
+<p>Replay a checkout, interrupt a dependency and see what survives. Compare two versions of your application on your own machine.</p>
+<div class="actions"><a class="cta" href="https://github.com/namangoyal176-10/FAILFORGE/archive/refs/tags/v1.0.0-beta.1.zip">Download beta ↓</a><a href="#install">Quick start →</a></div>
+</div>
+<article id="demo" aria-label="Interactive simulated store comparison">
+<div class="row"><strong>Forge Store</strong><small>Simulated demo</small></div>
+<p>Choose a failure to compare two checkout implementations.</p>
+<div class="options" role="group" aria-label="Simulated failure">
+<button aria-pressed="true">Replay</button><button aria-pressed="false">Timeout</button><button aria-pressed="false">Database</button>
+</div>
+<div aria-live="polite" aria-atomic="true">
+<h2 id="question">What if a payment request arrives twice?</h2>
+<div class="row"><span>Defective</span><b id="bad">2 charges</b></div>
+<div class="track"><div id="first"></div></div>
+<div class="row"><span>Resilient</span><b id="good">1 charge</b></div>
+<div class="track"><div id="second"></div></div>
+<p id="reason">The fixed checkout reuses the first result when the same request key returns.</p></div>
+<small>Illustrative values · No requests sent</small>
+</article>
+</section>
+<section id="product"><small>01　/　Inside the workspace</small>
+<h2>From failure to evidence.</h2>
+<div class="grid">
+<div><h3>Define the contract</h3><p>Save local API scenarios with custom headers, request bodies, nested assertions and JSON schema checks.</p></div>
+<div><h3>Interrupt a service</h3><p>Opt in to signed fault probes in FastAPI, Flask, Django, Node.js or Express. Check for repeated writes and recovery.</p></div>
+<div><h3>Compare revisions</h3><p>Review latency, readiness and Git changes side by side. Export the evidence as PDF, CSV or JSON.</p></div>
+</div>
+<div class="gallery">
+<a href="desktop.png"><img src="desktop.png" alt="Desktop test lab with synthetic store comparison and resilience results"></a>
+<a href="mobile.png"><img src="mobile.png" alt="Mobile test lab showing the synthetic store comparison"></a>
+</div>
+<p>Captured in Chrome with synthetic data. Open either screenshot for the full view.</p>
+</section>
+<section class="study"><div><small>02　/　QUANTENGINE case study</small>
+<h2>What a perfect score missed.</h2></div>
+<div><p>Six signed adapter runs scored 100/100. A separate SQLite fault check exposed a plain HTTP 500. In an isolated copy, the patched health endpoint returned structured 503 JSON.</p>
+<p>All 120 healthy samples passed across both versions. Six replayed paper orders created zero extra fills. The study used simulated market data and no real trades.</p>
+<a href="https://github.com/namangoyal176-10/FAILFORGE/tree/v1.0.0-beta.1/case_study">Read the study and measurements ↗</a></div></section>
+<section id="install"><small>03　/　Start locally</small><h2>Run your first comparison.</h2>
+<p>On macOS, use Git, Python 3.14 and Node.js 22. Run these commands in a fresh directory.</p>
+<pre tabindex="0" aria-label="Installation commands"><code>git clone --depth 1 --branch v1.0.0-beta.1 https://github.com/namangoyal176-10/FAILFORGE.git
+cd FAILFORGE
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+npm ci --no-audit --no-fund
+./start</code></pre>
+<p>Open <code>http://127.0.0.1:5173</code>. For first setup, run <code>.venv/bin/python accounts.py --setup-token</code> in a second terminal from the checkout. Keep the token private. Create your owner account, sign in and select <strong>Run demo comparison</strong>.</p>
+<p>Use disposable data and authorized local development fixtures only. Keep ports private. This beta has no production load certification.</p>
+<div class="actions"><a class="cta" href="https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.0.0-beta.1">Beta release ↗</a><a href="https://github.com/namangoyal176-10/FAILFORGE/issues/new">Developer feedback ↗</a></div>
+</section></main>
+<footer>FAILFORGE　/　Founder: Naman Goyal <a href="#top">Back to top ↑</a></footer>
+</body></html>
