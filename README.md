@@ -1,6 +1,6 @@
 # FAILFORGE
 
-**v1.0.0 · Local developer beta** · [Release notes](CHANGELOG.md)
+**v1.1.0-beta.1 · Local developer beta** · [Release notes](CHANGELOG.md)
 
 **Break your software before your customers do.** A local resilience lab by Naman Goyal.
 
@@ -8,7 +8,7 @@ Test explicitly authorized development endpoints, compare successive runs and ex
 
 ## Explore the beta
 
-[Interactive portfolio](https://namangoyal176-10.github.io/FAILFORGE/) · [Download the beta](https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.0.0-beta.1) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
+[Interactive portfolio](https://namangoyal176-10.github.io/FAILFORGE/) · [Download the beta](https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.1.0-beta.1) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
 
 [![Watch the 75-second FAILFORGE walkthrough covering a replayed payment and a verified fix](docs/film.png)](https://namangoyal176-10.github.io/FAILFORGE/#watch)
 

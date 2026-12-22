@@ -1,5 +1,15 @@
 # Release notes
 
+## v1.1.0-beta.1 · Independent local agent
+
+- Run approved tests in a separate terminal process with the same local target policy. Each target request requires a live job.
+- Sign measurements with a temporary pairing key. The dashboard verifies the job and computes scores before saving results.
+- Recover from short connection interruptions and acknowledge duplicate deliveries without repeating a test.
+- Monitor heartbeats, cancel work and revoke access. Already dispatched writes cannot be reversed.
+- Use [the agent guide](AGENT.md) to pair a terminal. One trusted local workspace and a single API worker are supported. There is no cloud execution or persistent offline queue.
+
+No database migration is required. The original comparison video documents the earlier beta.
+
 ## v1.0.0 · Local developer beta
 
 For a single owner on a trusted development machine. Follow the [installation and account setup guide](README.md#start-on-macos). Existing workspaces can keep their databases and sign in normally. The version update requires no schema migration.

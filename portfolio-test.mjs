@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { chromium, firefox } from "playwright-core";
 import assert from "node:assert/strict";
 
@@ -13,6 +14,13 @@ try {
       if (!request.url().startsWith("file:")) errors.push(request.url());
     });
     await page.goto(new URL("./docs/index.html", import.meta.url).href);
+    const tag = "v" + JSON.parse(await readFile(
+      new URL("./package.json", import.meta.url), "utf8")).version;
+    const repo = "https://github.com/namangoyal176-10/FAILFORGE";
+    for (const suffix of ["/archive/refs/tags/" + tag + ".zip", "/releases/tag/" + tag]) {
+      assert.equal(await page.locator('a[href="' + repo + suffix + '"]').count(), 1);
+    }
+    assert((await page.locator("#install pre").innerText()).includes("--branch " + tag + " "));
     assert.equal(await page.locator("img").evaluateAll(images =>
       images.length === 2 && images.every(image => image.naturalWidth > 0)), true);
     const media = await page.locator("video, .gallery img").evaluateAll(nodes =>
