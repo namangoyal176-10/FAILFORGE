@@ -65,3 +65,13 @@ article small{font-size:10px}
 video{display:block;width:100%;height:auto;max-height:78vh;background:#0c0e12;border:1px solid var(--line);border-radius:14px;margin-top:30px}
 details{margin-top:24px}
 summary{cursor:pointer;font-weight:650;color:var(--mint)}
+
+/* Keep media proportional on short screens and reserve space as images load. */
+video{max-width:138.66vh;height:auto;max-height:none;margin-inline:auto;aspect-ratio:16/9}
+.gallery img{height:auto}
+@media(max-width:900px){
+  nav a,.actions a,summary{display:inline-flex;min-height:44px;align-items:center}
+  .options button{min-height:44px}
+  header{padding-block:16px;row-gap:4px}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+}

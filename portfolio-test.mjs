@@ -15,6 +15,13 @@ try {
     await page.goto(new URL("./docs/index.html", import.meta.url).href);
     assert.equal(await page.locator("img").evaluateAll(images =>
       images.length === 2 && images.every(image => image.naturalWidth > 0)), true);
+    const media = await page.locator("video, .gallery img").evaluateAll(nodes =>
+      nodes.map(el => [el.clientWidth, el.clientHeight, Number(el.getAttribute("width")) / Number(el.getAttribute("height"))]));
+    for (const [w,h,ratio] of media) {
+      assert(w > 0 && w <= width && h > 0);
+      assert(Math.abs(w / h - ratio) < 0.05);
+    }
+    assert(await page.locator("pre").evaluate(el => el.scrollWidth <= el.clientWidth || innerWidth > 900));
     const film = page.locator("video");
     assert.equal(await film.getAttribute("src"), await page.locator("a[download]").getAttribute("href"));
     if (process.env.QA_BROWSER === "chrome" && [375, 1440].includes(width)) {
