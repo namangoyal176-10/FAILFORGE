@@ -15,6 +15,25 @@ try {
     await page.goto(new URL("./docs/index.html", import.meta.url).href);
     assert.equal(await page.locator("img").evaluateAll(images =>
       images.length === 2 && images.every(image => image.naturalWidth > 0)), true);
+    const film = page.locator("video");
+    assert.equal(await film.getAttribute("src"), await page.locator("a[download]").getAttribute("href"));
+    if (process.env.QA_BROWSER === "chrome" && [375, 1440].includes(width)) {
+      const result = await film.evaluate(async video => {
+        video.muted = true;
+        await video.play();
+        await new Promise((resolve, reject) => {
+          video.onseeked = resolve;
+          video.onerror = reject;
+          video.currentTime = 42;
+        });
+        video.pause();
+        return [video.videoWidth, video.videoHeight, Math.round(video.duration)];
+      });
+      assert.deepEqual(result, [1600, 900, 75]);
+    }
+    await page.locator("summary").click();
+    assert.equal(await page.locator("details").evaluate(el => el.open), true);
+    await page.locator("summary").click();
     for (const link of await page.locator('a[href^="#"]').all()) {
       const target = await link.getAttribute("href");
       await link.click();

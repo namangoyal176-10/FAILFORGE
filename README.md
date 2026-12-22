@@ -10,6 +10,12 @@ Test explicitly authorized development endpoints, compare successive runs and ex
 
 [Interactive portfolio](https://namangoyal176-10.github.io/FAILFORGE/) · [Download the beta](https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.0.0-beta.1) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
 
+[![Watch the 75-second FAILFORGE walkthrough covering a replayed payment and a verified fix](docs/film.png)](https://namangoyal176-10.github.io/FAILFORGE/#watch)
+
+[Watch the walkthrough with transcript](https://namangoyal176-10.github.io/FAILFORGE/#watch) · [Open the MP4](https://namangoyal176-10.github.io/FAILFORGE/failforge-demo.mp4)
+
+The video shows measured results from a synthetic checkout, including duplicate detection, recovery, Git revisions and report downloads. It also covers the beta CI checks and QUANTENGINE study.
+
 The public demo uses illustrative values in the browser. These Chrome captures show the local test lab running synthetic Forge Store comparisons in a disposable workspace.
 
 <a href="docs/desktop.png"><img src="docs/desktop.png" width="76%" alt="Desktop comparison showing resilience scores and baseline latency"></a>

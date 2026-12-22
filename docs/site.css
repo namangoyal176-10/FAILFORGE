@@ -62,3 +62,6 @@ article small{font-size:10px}
 .actions{gap:16px;font-size:14px}
 .cta{padding:12px}
 }
+video{display:block;width:100%;height:auto;max-height:78vh;background:#0c0e12;border:1px solid var(--line);border-radius:14px;margin-top:30px}
+details{margin-top:24px}
+summary{cursor:pointer;font-weight:650;color:var(--mint)}

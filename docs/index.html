@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; media-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="Compare two versions of a checkout, inspect failure evidence and measure recovery with FAILFORGE, a local developer beta by Naman Goyal.">
 <title>FAILFORGE — Local resilience testing</title>
 <link rel="stylesheet" href="site.css">
@@ -17,7 +17,7 @@
 <div><small>Developer beta　/　v1.0.0-beta.1</small>
 <h1>Break your<br>software <em>first.</em></h1>
 <p>Replay a checkout, interrupt a dependency and see what survives. Compare two versions of your application on your own machine.</p>
-<div class="actions"><a class="cta" href="https://github.com/namangoyal176-10/FAILFORGE/archive/refs/tags/v1.0.0-beta.1.zip">Download beta ↓</a><a href="#install">Quick start →</a></div>
+<div class="actions"><a class="cta" href="https://github.com/namangoyal176-10/FAILFORGE/archive/refs/tags/v1.0.0-beta.1.zip">Download beta ↓</a><a href="#watch">Watch demo · 75s ▶</a></div>
 </div>
 <article id="demo" aria-label="Interactive simulated store comparison">
 <div class="row"><strong>Forge Store</strong><small>Simulated demo</small></div>
@@ -34,6 +34,18 @@
 <p id="reason">The fixed checkout reuses the first result when the same request key returns.</p></div>
 <small>Illustrative values · No requests sent</small>
 </article>
+</section>
+<section id="watch" aria-labelledby="film-title">
+<small>Product film　/　75 seconds</small>
+<h2 id="film-title">One checkout. Two charges?</h2>
+<p>Watch FAILFORGE catch a duplicate payment even though the API returned HTTP 200. The recording shows measured results from a synthetic local store. The interactive demo above uses illustrative values.</p>
+<video controls playsinline preload="none" width="1600" height="900" poster="film.png" aria-label="FAILFORGE product walkthrough with on-screen captions" aria-describedby="film-text" src="failforge-demo.mp4"></video>
+<div class="actions"><a download href="failforge-demo.mp4">Download MP4 ↓</a><a href="https://github.com/namangoyal176-10/FAILFORGE/actions/runs/50889554189">Beta CI results ↗</a></div>
+<details id="film-text"><summary>Read the walkthrough</summary>
+<p>Instrumental music plays under the on-screen text. From the local dashboard, Run demo comparison checks two synthetic stores. The defective store passes nine checks and fails six. Replaying a payment produces two rows despite an HTTP 200 response.</p>
+<p>The fixed store saves one payment and one subscription, rolls back the aborted order and passes all 15 checks. The weighted score rises from 80.7 to 100. Readiness probes succeed at 106.07 and 212.04 ms after the interruption, including probe pacing.</p>
+<p>FAILFORGE records the Git revision and working tree state. The operator downloads PDF, CSV and JSON reports. The GitHub Actions beta workflow ran the same 98 tests successfully in both browser jobs.</p>
+<p>In the separate QUANTENGINE study, six perfect adapter scores missed a database error response. A targeted SQLite check exposed a plain 500. A patch in the isolated copy returned structured 503 JSON. All 120 healthy samples passed. FAILFORGE is a local developer beta founded by Naman Goyal.</p></details>
 </section>
 <section id="product"><small>01　/　Inside the workspace</small>
 <h2>From failure to evidence.</h2>
