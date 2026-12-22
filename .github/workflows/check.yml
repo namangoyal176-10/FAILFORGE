@@ -37,3 +37,20 @@ jobs:
           path: captures/*.png
           if-no-files-found: error
           retention-days: 3
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: sw_vers && uname -m && python3 --version && node --version
+      - run: ./install-local && npm run build
+      - run: ./verify
