@@ -77,11 +77,13 @@ def connect(owner, device):
         ).status_code
         == 403
     )
-    token = agent.pair(device, code).raise_for_status().json()["token"]
+    pairing = agent.pair(device, code).raise_for_status().json()
+    token = pairing["token"]
     assert agent.pair(device, code).status_code == 403
     device.headers["Authorization"] = "Bearer " + token
     assert not list(Path.cwd().glob(".approval-*"))
     assert owner.get("/agent").json()["connected"]
+    return bytes.fromhex(pairing["sync_key"])
 
 
 def pending(device):
@@ -147,7 +149,7 @@ def test_real_terminal_and_reports(server):
         [
             sys.executable,
             "-c",
-            "import agent,sys; agent.BASE=sys.argv[1]; agent.main()",
+            "import agent,sys; assert 'api' not in sys.modules and 'accounts' not in sys.modules; agent.BASE=sys.argv[1]; agent.main()",
             str(owner.base_url),
         ],
         start_new_session=True,
@@ -175,6 +177,7 @@ def test_real_terminal_and_reports(server):
             assert owner.get("/total").json() == 0
             os.write(master, phrase + b"\n")
             result = future.result().raise_for_status().json()
+        assert result["execution"] == "agent" and result["job_id"].startswith(phrase.decode().split()[1])
         assert result["score"] == 100 and result["approval"] == "local terminal"
         assert owner.get("/runs").json() == [result]
         for fmt in ("pdf", "csv", "json"):
@@ -281,3 +284,75 @@ def test_approval_deadline_and_owner_binding(monkeypatch):
     gate.seen = 60
     assert not gate.valid(job)
     assert gate.status("owner")["connected"]
+
+
+def test_reconnect_and_stop_on_revocation(monkeypatch):
+    calls = []
+    def respond(request):
+        calls.append(request.url.path)
+        if len(calls) == 1:
+            raise httpx.ConnectError("temporary")
+        if len(calls) == 2:
+            return httpx.Response(503)
+        if len(calls) == 3:
+            return httpx.Response(200, json={"pending": None})
+        return httpx.Response(403)
+
+    monkeypatch.setattr(agent.time, "sleep", lambda seconds: None)
+    with httpx.Client(base_url=agent.BASE, transport=httpx.MockTransport(respond)) as client:
+        assert agent.exchange(client) == {"pending": None}
+        with pytest.raises(httpx.HTTPStatusError):
+            agent.exchange(client)
+    assert calls == ["/device"] * 4
+
+
+def test_signed_sync_cancel_failure_and_replay(server):
+    import asyncio
+    import protocol
+
+    owner, device = server
+    key = connect(owner, device)
+    def submit(packet):
+        return device.post("/device/result", json=packet)
+
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        for mode in ("cancel", "failure", "success"):
+            future = pool.submit(owner.post, "/agent/run/2?n=1", json={})
+            jid = pending(device)
+            job = device.get("/device").json()["pending"]
+            device.post("/device", json=dict(action="approve", job=jid)).raise_for_status()
+            for _ in range(40):
+                if device.get("/device").json().get("active") == jid:
+                    break
+                time.sleep(0.05)
+            else:
+                pytest.fail("No grant")
+            failed = protocol.packet(job, None, key)
+            if mode == "cancel":
+                assert owner.delete("/active").json()["active"]
+                assert submit(failed).status_code == 409
+            elif mode == "failure":
+                assert submit(failed).json()["state"] == "failed"
+            else:
+                async def measure():
+                    async with httpx.AsyncClient(trust_env=False) as client:
+                        return await agent.engine.execute(client, dict(job["config"], id=2), 1)
+
+                measured = asyncio.run(measure())
+                packet = protocol.packet(job, measured, key)
+                assert submit(dict(packet, mac="0"*64)).status_code == 403
+                assert submit(protocol.packet(dict(job, samples=2), measured, key)).status_code == 409
+                assert submit(protocol.packet(job, dict(measured, errors=2), key)).status_code == 422
+                assert owner.get("/runs").json() == []
+                ack = submit(packet).raise_for_status().json()
+                assert ack["state"] == "synced"
+                assert submit(packet).json() == ack
+                assert submit(failed).status_code == 409
+                saved = future.result().raise_for_status().json()
+                assert saved["score"] == measured["score"]
+                assert owner.get("/runs").json() == [saved]
+                owner.delete("/agent").raise_for_status()
+                assert submit(packet).status_code == 403
+                continue
+            assert future.result().status_code == 409
+            assert owner.get("/runs").json() == []

@@ -42,7 +42,7 @@ sequenceDiagram
     API-->>UI: Return saved result
 ```
 
-The terminal opens no port and polls the fixed loopback API. Pairing uses a random ticket and a short-lived empty owner-only marker in the checkout. The API keeps digests in memory and rejects browser-originated device calls. The device has no dashboard privileges, command interface or report upload route. One device and one request can be active at a time. The local API runs tests and synchronizes results directly through the existing database. No third-party service receives data.
+The terminal opens no port and polls the fixed loopback API. Pairing uses a random ticket and a short-lived empty owner-only marker in the checkout. The API keeps digests in memory and rejects browser-originated device calls. The device has no dashboard privileges, command interface or report upload route. One device and one request can be active at a time. The terminal runs the shared Python engine in its own process. It uses a separate loopback HTTP client for targets, without dashboard credentials. The dashboard alone saves history. Set the same local allowlist (FORGE_ROUTES or FORGE_PORT), adapter key locations and optional FORGE_REPO_<port> in both terminals. A route missing from the agent's policy is denied. No third-party service receives data.
 
 Device access ends after one hour, twelve seconds without a heartbeat or loss of the originating session, whichever comes first. Monitoring does not renew the dashboard idle timer. Generate a fresh code after disconnection. A changed project requires a new approval. Existing limits include 1–100 baseline samples, a single sample for writes, request pacing and a 30-second execution deadline after approval.
 
@@ -51,3 +51,12 @@ Plain `./start` retains the existing direct owner workflow until the first succe
 This design assumes a trusted local OS account and loopback service. It does not defend against another process with the same user's filesystem access. There is no remote transport, tenant isolation, background offline queue or cloud synchronization. The dashboard waits for completion. Refresh History if you leave the page during a run.
 
 [Send developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new) with synthetic reproduction steps only. Omit keys, reports, account data and private project details.
+
+
+## v1.1.0-beta.1 protocol
+
+The terminal polls once per second while idle. A four-second delay flags a stale heartbeat. Brief network errors and server errors trigger up to three retries with increasing delays. Only polls and identical result packets retry. A lost approval response requires a fresh approval. A 403 ends the session.
+
+Before each target request the agent confirms the active job. Cancel or revoke stops subsequent requests. An already dispatched write cannot be undone. A failed run saves no report. If the last acknowledgement is lost, check History before requesting another run.
+
+The v1 envelope binds measurements to the random job, project snapshot and sample count with HMAC-SHA256 under a per-pair memory-only key. The API validates measurement ranges and expected checks, derives percentiles and scores, and acknowledges the last identical packet without a second insert. Expired grants cannot be resumed. Restart requires pairing again. No database migration or offline spool is required. The protocol trusts the paired agent to measure honestly. Loopback traffic is unencrypted and unsuitable for remote use.

@@ -106,7 +106,7 @@ export function Agent({
               ? "Checking connection…"
               : link.connected
                 ? online
-                  ? "Connected"
+                  ? (link.age ?? 0) >= 4 ? "Heartbeat delayed" : "Connected"
                   : "Connected to another session"
                 : link.pairing
                   ? "Waiting for pairing"

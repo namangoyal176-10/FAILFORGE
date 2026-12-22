@@ -9,7 +9,11 @@ import sys
 import time
 import httpx
 
-from adapter import Project
+import asyncio
+from fastapi import HTTPException
+from adapter import Project, authorize
+import engine
+import protocol
 
 BASE = "http://127.0.0.1:8712"
 
@@ -25,11 +29,72 @@ def pair(client, code):
         marker.unlink(missing_ok=True)
 
 
+def exchange(client, path="/device", payload=None):
+    # Only polling and resubmitting the identical signed envelope are safe to retry.
+    for attempt in range(4):
+        try:
+            response = (client.get(path, timeout=1.5) if payload is None else
+                        client.post(path, json=payload, timeout=1.5))
+            if response.status_code < 500 or attempt == 3:
+                return response.raise_for_status().json()
+        except httpx.TransportError:
+            if attempt == 3:
+                raise
+        print("Connection interrupted. Reconnecting…", flush=True)
+        time.sleep(0.25 * 2**attempt)
+
+
+class Cancelled(Exception):
+    pass
+
+
+async def run_job(client, job, project, key):
+    async def checkpoint():
+        status = await asyncio.to_thread(exchange, client)
+        if status.get("active") != job["job"]:
+            raise Cancelled
+
+    try:
+        # Wait for dashboard revalidation following the one-shot decision.
+        for _ in range(20):
+            try:
+                await checkpoint()
+                break
+            except Cancelled:
+                await asyncio.sleep(0.05)
+        else:
+            return "grant closed"
+        try:
+            authorize(project)
+            async with (
+                asyncio.timeout(30),
+                httpx.AsyncClient(trust_env=False, follow_redirects=False) as target,
+            ):
+                measured = await engine.execute(
+                    target, dict(project.model_dump(), id=job["pid"]),
+                    job["samples"], checkpoint=checkpoint,
+                )
+            payload = protocol.packet(job, measured, key)
+        except (TimeoutError, HTTPException, ValueError, OSError):
+            payload = protocol.packet(job, None, key)
+        receipt = await asyncio.to_thread(exchange, client, "/device/result", payload)
+        if receipt["mac"] != payload["mac"]:
+            raise ValueError("Mismatched receipt")
+        return receipt["state"]
+    except Cancelled:
+        return "cancelled"
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code == 409:
+            return "grant closed"
+        raise
+
+
 def listen(client, code, terminal):
     reply = pair(client, code)
     client.headers["Authorization"] = (
         "Bearer " + reply.raise_for_status().json()["token"]
     )
+    key = bytes.fromhex(reply.json()["sync_key"])
     print(
         "Connected. Ctrl+C to disconnect. Review each request before approving.",
         flush=True,
@@ -37,7 +102,7 @@ def listen(client, code, terminal):
     current = None
     try:
         while True:
-            pending = client.get("/device").raise_for_status().json()["pending"]
+            pending = exchange(client)["pending"]
             if not pending:
                 if current:
                     print("Request closed.", flush=True)
@@ -46,6 +111,15 @@ def listen(client, code, terminal):
                 continue
             project = Project.model_validate(pending["config"])
             job = pending["job"]
+            count = pending["samples"]
+            try:
+                authorize(project)
+                if type(count) is not int or not 1 <= count <= (100 if project.method == "GET" else 1):
+                    raise ValueError
+            except (HTTPException, ValueError):
+                client.post("/device", json={"action": "deny", "job": job}).raise_for_status()
+                print("Denied by local policy. Check the agent environment.", flush=True)
+                continue
             command = "approve " + job[:6]
             if job != current:
                 current = job
@@ -74,7 +148,10 @@ def listen(client, code, terminal):
             if result.status_code == 409:
                 print("Request expired.", flush=True)
             else:
-                print(result.raise_for_status().json()["state"], flush=True)
+                state = result.raise_for_status().json()["state"]
+                print(state, flush=True)
+                if action == "approve" and state == "approved":
+                    print(asyncio.run(run_job(client, pending, project, key)), flush=True)
             current = None
     finally:
         client.delete("/device")

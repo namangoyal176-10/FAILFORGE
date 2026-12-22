@@ -33,6 +33,7 @@ class Gate:
     def reset(self):
         self.owner = self.ticket = self.device = self.job = None
         self.deadline = self.seen = 0
+        self.sync_key = self.receipt = None
 
     def refresh(self):
         now = clock()
@@ -44,7 +45,7 @@ class Gate:
             or (self.device and now - self.seen >= 12)
         ):
             self.reset()
-        elif self.job and self.job["state"] == "pending" and now >= self.job["expires"]:
+        elif self.job and now >= self.job["expires"]:
             self.job = None
 
     def issue(self, key):
@@ -122,13 +123,15 @@ class Gate:
         self.required = True
         self.seen = clock()
         self.deadline = self.seen + 3600
-        return {"token": token}
+        self.sync_key = secrets.token_bytes(32)
+        return {"token": token, "sync_key": self.sync_key.hex()}
 
     async def poll(self, request: Request):
         self.authenticate(request)
         self.seen = clock()
         if not self.job or self.job["state"] != "pending":
-            return {"pending": None}
+            active = self.job and self.job["state"] == "running"
+            return {"pending": None, "active": self.job["job"] if active else None}
         return {
             "pending": {k: self.job[k] for k in ("job", "pid", "samples", "config")}
         }

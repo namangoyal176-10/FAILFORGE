@@ -27,9 +27,9 @@ A signed FastAPI adapter scored 100/100 in six runs. An additional SQLite fault 
 
 [Review the evidence and reproduce the demonstration](case_study/README.md) using synthetic market data, disposable storage and no provider keys.
 
-## Local approval agent on main
+## Independent local agent · v1.1.0-beta.1
 
-For a fresh checkout, run `./install-local` then `./start --agent`. Open **Agent** after signing in and pair a terminal with `.venv/bin/python agent.py`. Approve a saved project once per run and review synchronized reports in **History**. This feature is available from the main branch after the tagged beta.
+For a fresh checkout, run `./install-local` then `./start --agent`. Open **Agent** after signing in and pair a terminal with `.venv/bin/python agent.py`. Approve a saved project once per run and review synchronized reports in **History**. The terminal executes approved tests, checks for cancellation before each request and retries signed result delivery after brief interruptions. The dashboard verifies the measurements and calculates scores locally.
 
 [Setup, permissions and integration](AGENT.md) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
 
