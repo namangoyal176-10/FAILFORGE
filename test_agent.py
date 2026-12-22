@@ -356,3 +356,68 @@ def test_signed_sync_cancel_failure_and_replay(server):
                 continue
             assert future.result().status_code == 409
             assert owner.get("/runs").json() == []
+
+
+def test_adapter_lost_ack_and_mid_suite_cancellation(server, monkeypatch):
+    import asyncio
+    import forge_link
+
+    owner, device = server
+    key = connect(owner, device)
+    config = Project(name="Checkout", port=18992, path="/health",
+                     scenarios=list(forge_link.SCENARIOS))
+    pid = owner.post("/projects", json=config.model_dump()).raise_for_status().json()
+    post = device.post
+    send = httpx.AsyncClient.send
+    deliveries = []
+    requests = []
+
+    def lose_first_ack(path, **kwargs):
+        response = post(path, **kwargs)
+        if path == "/device/result":
+            deliveries.append(kwargs["json"])
+            if len(deliveries) == 1:
+                response.raise_for_status()
+                raise httpx.ReadTimeout("lost acknowledgement")
+        return response
+
+    async def observe(client, request, **kwargs):
+        assert request.url.host == "127.0.0.1" and request.url.port == 18992
+        assert "authorization" not in request.headers
+        response = await send(client, request, **kwargs)
+        requests.append(request.url.path)
+        if len(requests) == 1:
+            owner.delete("/active").raise_for_status()
+        return response
+
+    monkeypatch.setattr(device, "post", lose_first_ack)
+    monkeypatch.setattr(httpx.AsyncClient, "send", observe)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        for cancel in (True, False):
+            future = pool.submit(owner.post, f"/agent/run/{pid}?n=2", json={})
+            jid = pending(device)
+            job = device.get("/device").json()["pending"]
+            device.post("/device", json=dict(action="approve", job=jid)).raise_for_status()
+            outcome = asyncio.run(agent.run_job(device, job, config, key))
+            if cancel:
+                assert outcome == "cancelled" and len(requests) == 1
+                assert future.result().status_code == 409 and not deliveries
+                continue
+            assert outcome == "synced"
+            report = future.result().raise_for_status().json()
+            assert report["score"] == 100 and report["coverage"] == 100
+            assert len(report["timeline"]) == 2 and report["recovery"] > 0
+            assert len(deliveries) == 2 and deliveries[0] == deliveries[1]
+            assert requests.count("/health") == 2
+            assert owner.get("/runs").json() == [report]
+
+
+@pytest.mark.parametrize("change", [
+    {"job": "invalid"}, {"pid": -1}, {"samples": True}, {"samples": 101},
+    {"command": "unsupported"},
+])
+def test_agent_grant_rejects_unexpected_instructions(change):
+    from pydantic import ValidationError
+    grant = dict(job="a"*32, pid=1, samples=1, config={})
+    with pytest.raises(ValidationError):
+        agent.protocol.Grant.model_validate(grant | change)

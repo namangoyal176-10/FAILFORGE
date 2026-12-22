@@ -14,6 +14,13 @@ class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
 
 
+class Grant(Strict):
+    job: str = Field(pattern=r"^[a-f0-9]{32}$")
+    pid: int = Field(ge=1, le=2**63 - 1)
+    samples: int = Field(ge=1, le=100)
+    config: dict
+
+
 class Observation(Strict):
     test: str = Field(max_length=48)
     passed: bool
@@ -123,6 +130,10 @@ def rebuild(p, job, data):
     if (has_recovery and len(timeline) < 2) or (not has_recovery and (timeline or data.recovery is not None)):
         raise ValueError("unexpected timeline")
     for i, point in enumerate(timeline):
+        if isinstance(point.status, int) and not 100 <= point.status <= 599:
+            raise ValueError("invalid status")
+        if (point.status == "probe") != bool(p.scenarios):
+            raise ValueError("unexpected probe kind")
         if (i and point.ms < timeline[i-1].ms) or (point.ready and point.status not in ("probe", 200)):
             raise ValueError("invalid readiness probe")
     if data.recovery is not None and (

@@ -1,5 +1,5 @@
 import engine, protocol, hmac
-import asyncio, json, time, uuid, os, math, io, csv
+import asyncio, json, time, io, csv
 from typing import Literal
 import httpx
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -7,9 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import create_engine, text
 from local_agent import Gate, DEVICE_PATH
-import accounts, forge_link, hashlib, re
-from pathlib import Path
-from adapter import Project, authorize, demo, lookup, missing, Draft202012Validator
+import accounts, forge_link, hashlib
+from adapter import Project, authorize, demo
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from reportlab.pdfgen.canvas import Canvas

@@ -17,7 +17,10 @@ The dashboard and agent are designed for one trusted developer on one Mac. The s
 Use **Projects** to create, edit or remove saved scenarios. **Connect** explains each framework's callback contract. Follow the [integration guide](CONNECT.md) for route authorization and the signed adapter. For a simple read-only check of an isolated app you own, stop the launcher, then run the following.
 
 ```sh
+# Dashboard terminal
 FORGE_ROUTES='GET:9000:/health' ./start --agent
+# Agent terminal in the same checkout
+FORGE_ROUTES='GET:9000:/health' .venv/bin/python agent.py
 ```
 
 Register a project for GET on port 9000 at `/health` with the expected field from your app. Do not enable fault scenarios without a separately paired adapter. Agent approval cannot add a route to the allowlist. Review custom headers and bodies privately in the terminal. Use synthetic values only. Test one write at a time.
@@ -37,8 +40,12 @@ sequenceDiagram
     API-->>Agent: Immutable request snapshot
     Agent->>API: Approve or deny that job once
     API->>API: Recheck configuration, session and allowlist
-    API->>App: Execute bounded suite on approval
+    API-->>Agent: Confirm active grant on each poll
+    Agent->>App: Execute bounded suite under local policy
+    Agent->>API: Submit signed measurements
+    API->>API: Validate grant and compute score
     API->>API: Store result and comparison in SQLite
+    API-->>Agent: Acknowledge identical submissions once stored
     API-->>UI: Return saved result
 ```
 

@@ -109,12 +109,13 @@ def listen(client, code, terminal):
                 current = None
                 time.sleep(1)
                 continue
+            pending = protocol.Grant.model_validate(pending).model_dump()
             project = Project.model_validate(pending["config"])
             job = pending["job"]
             count = pending["samples"]
             try:
                 authorize(project)
-                if type(count) is not int or not 1 <= count <= (100 if project.method == "GET" else 1):
+                if project.method != "GET" and count != 1:
                     raise ValueError
             except (HTTPException, ValueError):
                 client.post("/device", json={"action": "deny", "job": job}).raise_for_status()
