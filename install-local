@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+python3 -c 'import sys; assert sys.version_info >= (3,13), "Use Python 3.13 or 3.14"'
+node -e 'if(Number(process.versions.node.split(".")[0])<22)throw Error("Use Node 22 or newer")'
+if [[ ! -d .venv ]]; then python3 -m venv .venv; fi
+if .venv/bin/python -m pip --version >/dev/null 2>&1; then
+  .venv/bin/python -m pip install -r requirements.txt -r requirements-examples.txt
+else
+  uv pip install --python .venv/bin/python -r requirements.txt -r requirements-examples.txt
+fi
+npm ci --no-audit --no-fund
+echo 'Run ./start --agent, sign in and open Agent. See AGENT.md for first owner setup.'

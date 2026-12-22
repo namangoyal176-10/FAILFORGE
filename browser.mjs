@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
 import { chromium, firefox } from "playwright-core";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -259,6 +261,56 @@ try {
     await page.getByText("Same test configuration.", { exact: true }).waitFor();
     await fit();
     await audit();
+    await click("Agent");
+    await page.getByText("Disconnected", { exact: true }).waitFor();
+    await click("Generate pairing code");
+    await page.locator(".ticket").waitFor();
+    await fit();
+    await audit();
+    if (width === 375) {
+      // Only the final viewport pairs. Direct runs stay locked after pairing.
+      const terminal = spawn(
+        ".venv/bin/python",
+        [
+          "-u",
+          "-c",
+          [
+            "import agent,sys,httpx",
+            "with httpx.Client(base_url=agent.BASE, trust_env=False) as client:",
+            " agent.listen(client,sys.stdin.readline().strip(),sys.stdin)",
+          ].join("\n"),
+        ],
+        { cwd: process.env.QA_WORKSPACE, stdio: ["pipe", "pipe", "ignore"] },
+      );
+      try {
+        terminal.stdin.write(
+          (await page.locator(".ticket").innerText()) + "\n",
+        );
+        createInterface({ input: terminal.stdout }).on("line", (line) => {
+          const match = line.match(/^Type (approve [a-f0-9]{6}) to run once/);
+          if (match) terminal.stdin.write(match[1] + "\n");
+        });
+        await page.getByText("Connected", { exact: true }).waitFor();
+        await page.getByLabel("Agent project").selectOption("2");
+        await page.getByLabel("Baseline requests").fill("2");
+        await click("Request approval");
+        await page
+          .getByText("Approved in local terminal · Saved locally", {
+            exact: true,
+          })
+          .waitFor();
+        await click("Agent");
+        await page.getByText("Connected", { exact: true }).waitFor();
+        await click("Revoke access");
+        await page.getByText("Disconnected", { exact: true }).waitFor();
+        console.log("PASS local terminal approval and synchronization");
+      } finally {
+        terminal.kill();
+      }
+    } else {
+      await click("Revoke access");
+    }
+    await page.locator(".ticket").waitFor({ state: "detached" });
     await page.reload();
     await page.getByRole("button", { name: "History" }).click();
     await page.locator("article button").first().waitFor();

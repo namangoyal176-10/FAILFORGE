@@ -4,6 +4,7 @@ const Latency = React.lazy(() => import("./Latency"));
 import "./style.css";
 import { Account, type Mode } from "./Account";
 import { Projects, Insights } from "./Workspace";
+import { Agent } from "./Agent";
 import { Connect } from "./Connect";
 const auth = () => ({
   Authorization: "Bearer " + (sessionStorage.getItem("session") || ""),
@@ -236,6 +237,21 @@ function Dashboard({
       .catch((e) => E(String(e)));
   }, []);
   async function run(compare = false) {
+    try {
+      if ((await api("/agent")).required) {
+        if (compare) I(1);
+        go("Agent");
+        E(
+          compare
+            ? "Request each demo separately, starting with Forge Store broken."
+            : "",
+        );
+        return;
+      }
+    } catch (e) {
+      E(String(e));
+      return;
+    }
     if (
       !compare &&
       write &&
@@ -288,28 +304,43 @@ function Dashboard({
             </svg>
             FAILFORGE
           </strong>
-          {["Home", "Lab", "History", "Projects", "Connect", "Plans"].map(
-            (x) => (
-              <button
-                key={x}
-                aria-current={page === x ? "page" : undefined}
-                className={page === x ? "active" : ""}
-                onClick={() => {
-                  E("");
-                  setPrefill(undefined);
-                  go(x);
-                }}
-              >
-                {x}
-              </button>
-            ),
-          )}
+          {[
+            "Home",
+            "Lab",
+            "History",
+            "Projects",
+            "Connect",
+            ...(owner ? ["Agent"] : []),
+            "Plans",
+          ].map((x) => (
+            <button
+              key={x}
+              aria-current={page === x ? "page" : undefined}
+              className={page === x ? "active" : ""}
+              onClick={() => {
+                E("");
+                setPrefill(undefined);
+                go(x);
+              }}
+            >
+              {x}
+            </button>
+          ))}
           <button onClick={() => toggle(!light)}>
             {light ? "☾ Dark" : "☼ Light"}
           </button>
           <button onClick={change} disabled={busy}>
             Change password
           </button>
+          <a
+            className="feedback"
+            href="https://github.com/namangoyal176-10/FAILFORGE/issues/new"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Developer feedback on GitHub, opens in a new tab"
+          >
+            Feedback ↗
+          </a>
           <button onClick={logout}>Sign out · {user.name}</button>
         </aside>
         <main className="p-5 md:p-10 w-full min-w-0 max-w-6xl mx-auto">
@@ -318,7 +349,22 @@ function Dashboard({
             <small>● LOCAL SANDBOX</small>
           </header>
           {error && <article role="alert">{error}</article>}
-          {page === "Home" ? (
+          {page === "Agent" && owner ? (
+            <Agent
+              api={api}
+              projects={projects}
+              selected={id}
+              initialCount={n}
+              open={go}
+              complete={async (pid) => {
+                const items = await load();
+                E("");
+                I(pid);
+                S(items.findIndex((x) => x.pid === pid));
+                go("Lab");
+              }}
+            />
+          ) : page === "Home" ? (
             <section className="hero">
               <small>01 / RESILIENCE TESTING</small>
               <h1>
@@ -399,6 +445,7 @@ function Dashboard({
                     }}
                   >
                     {x.project} / {new Date(x.at * 1000).toLocaleString()} →{" "}
+                    {x.approval && "Terminal approved · "}
                     {x.score} pts · {x.revision?.slice(0, 10) || "Untracked"}
                     {x.dirty ? " · Dirty" : x.dirty === false ? " · Clean" : ""}
                     {x.comparison?.regressions?.length > 0
@@ -496,6 +543,11 @@ function Dashboard({
               {r ? (
                 <section key={r.at}>
                   <h2>{r.project}</h2>
+                  {r.approval && (
+                    <p className="pass">
+                      Approved in local terminal · Saved locally
+                    </p>
+                  )}
                   {r.comparison && (
                     <div className="revision-strip">
                       <code>

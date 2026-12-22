@@ -27,6 +27,12 @@ A signed FastAPI adapter scored 100/100 in six runs. An additional SQLite fault 
 
 [Review the evidence and reproduce the demonstration](case_study/README.md) using synthetic market data, disposable storage and no provider keys.
 
+## Local approval agent on main
+
+For a fresh checkout, run `./install-local` then `./start --agent`. Open **Agent** after signing in and pair a terminal with `.venv/bin/python agent.py`. Approve a saved project once per run and review synchronized reports in **History**. This feature is available from the main branch after the tagged beta.
+
+[Setup, permissions and integration](AGENT.md) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
+
 ## Start on macOS
 Use Python 3.13 or 3.14 and Node 22. From the repository directory run the following for a fresh install.
 

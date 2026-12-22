@@ -73,5 +73,5 @@ export FAILFORGE_TOKEN
 .venv/bin/python -m pytest -q --durations=3
 if [[ "${1:-}" == browser ]]; then
  cd "$root"
- node browser.mjs
+ QA_WORKSPACE="$workspace" node browser.mjs
 fi

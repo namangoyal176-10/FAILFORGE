@@ -360,3 +360,31 @@ progress {
   width: 100%;
   max-width: 100%;
 }
+.feedback {
+  display: inline-block;
+  padding: 12px 18px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.feedback:focus-visible {
+  outline: 3px solid currentColor;
+}
+.agent-panel {
+  max-width: 800px;
+  overflow-wrap: anywhere;
+}
+.agent-panel select,
+.agent-panel input {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+}
+.agent-panel .ticket {
+  display: block;
+  user-select: all;
+  font-weight: bold;
+}
+.agent-panel button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}

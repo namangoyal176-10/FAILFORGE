@@ -1,0 +1,283 @@
+"""Each integration test has a real loopback API and a disposable account database."""
+
+import concurrent.futures
+import os
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import httpx
+import pytest
+
+import agent
+import accounts
+import local_agent
+from adapter import Project
+
+
+@pytest.fixture
+def server(tmp_path, monkeypatch):
+    root = Path(__file__).resolve().parent
+    monkeypatch.chdir(tmp_path)
+    password = secrets.token_urlsafe(24)
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        process = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "uvicorn",
+                "api:app",
+                "--app-dir",
+                str(root),
+                "--fd",
+                str(sock.fileno()),
+                "--no-access-log",
+                "--no-proxy-headers",
+            ],
+            pass_fds=(sock.fileno(),),
+            env=dict(os.environ, FORGE_REQUIRE_AGENT="1"),
+        )
+    try:
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=12
+        ) as owner:
+            for _ in range(100):
+                try:
+                    if owner.get("/setup/status").status_code == 200:
+                        break
+                except httpx.TransportError:
+                    pass
+                time.sleep(0.1)
+            creds = dict(name="operator", password=password)
+            owner.post(
+                "/setup",
+                json=dict(creds, confirm=password, token=accounts.issue("setup")),
+            ).raise_for_status()
+            owner.headers["Authorization"] = (
+                "Bearer "
+                + owner.post("/login", json=creds).raise_for_status().json()["token"]
+            )
+            with httpx.Client(base_url=owner.base_url, trust_env=False) as device:
+                yield owner, device
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+
+def connect(owner, device):
+    code = owner.post("/agent", json={}).raise_for_status().json()["code"]
+    assert (
+        device.post(
+            "/device/pair", json={}, headers={"Authorization": "Bearer " + code}
+        ).status_code
+        == 403
+    )
+    token = agent.pair(device, code).raise_for_status().json()["token"]
+    assert agent.pair(device, code).status_code == 403
+    device.headers["Authorization"] = "Bearer " + token
+    assert not list(Path.cwd().glob(".approval-*"))
+    assert owner.get("/agent").json()["connected"]
+
+
+def pending(device):
+    for _ in range(50):
+        job = device.get("/device").raise_for_status().json()["pending"]
+        if job:
+            return job["job"]
+        time.sleep(0.05)
+    pytest.fail("No approval request")
+
+
+def test_pair_scope_and_logout(server):
+    owner, device = server
+    assert owner.post("/run/1", json={}).status_code == 409
+    assert device.get("/agent").status_code == 401
+    connect(owner, device)
+    assert device.get("/runs").status_code == 401
+    assert (
+        device.get("/device", headers={"Origin": "http://127.0.0.1:5173"}).status_code
+        == 403
+    )
+    assert device.post("/device", json={"command": "anything"}).status_code == 422
+    assert owner.post("/agent/run/1?n=101", json={}).status_code == 422
+    assert owner.post("/agent/run/999", json={}).status_code == 403
+    assert owner.delete("/logout").is_success
+    assert device.get("/device").status_code == 403
+
+
+def test_denial_change_revoke(server):
+    owner, device = server
+    connect(owner, device)
+    project = dict(name="Ready", port=18991, path="/fixture")
+    pid = owner.post("/projects", json=project).raise_for_status().json()
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        for step in ("deny", "change", "revoke"):
+            future = pool.submit(owner.post, f"/agent/run/{pid}", json={})
+            job = pending(device)
+            if step == "revoke":
+                owner.delete("/agent").raise_for_status()
+                assert device.get("/device").status_code == 403
+            else:
+                if step == "change":
+                    owner.put(
+                        f"/projects/{pid}", json=dict(project, expected=False)
+                    ).raise_for_status()
+                action = {"job": job, "action": "deny" if step == "deny" else "approve"}
+                device.post("/device", json=action).raise_for_status()
+                assert device.post("/device", json=action).status_code == 409
+            assert future.result().status_code == 409
+    assert owner.get("/runs").json() == []
+    assert owner.post("/run/1", json={}).status_code == 409
+
+
+def test_real_terminal_and_reports(server):
+    import pty
+    import re
+    import select
+
+    owner, device = server
+    code = owner.post("/agent", json={}).json()["code"]
+    master, slave = pty.openpty()
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import agent,sys; agent.BASE=sys.argv[1]; agent.main()",
+            str(owner.base_url),
+        ],
+        start_new_session=True,
+        stdin=slave,
+        stdout=slave,
+        stderr=slave,
+        env=dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parent)),
+    )
+    os.close(slave)
+
+    def wait(pattern):
+        data = b""
+        while not re.search(pattern, data):
+            assert select.select([master], [], [], 8)[0]
+            data += os.read(master, 4096)
+        return re.search(pattern, data)
+
+    try:
+        wait(b"dashboard code:")
+        os.write(master, code.encode() + b"\n")
+        wait(b"Connected")
+        with concurrent.futures.ThreadPoolExecutor() as pool:
+            future = pool.submit(owner.post, "/agent/run/2?n=2", json={})
+            phrase = wait(rb"Type (approve [0-9a-f]{6})").group(1)
+            assert owner.get("/total").json() == 0
+            os.write(master, phrase + b"\n")
+            result = future.result().raise_for_status().json()
+        assert result["score"] == 100 and result["approval"] == "local terminal"
+        assert owner.get("/runs").json() == [result]
+        for fmt in ("pdf", "csv", "json"):
+            reply = owner.get(f"/report/{result['at']}/{fmt}").raise_for_status()
+            assert code.encode() not in reply.content
+            assert (
+                reply.content.startswith(b"%PDF")
+                if fmt == "pdf"
+                else b"local terminal" in reply.content
+            )
+        owner.delete("/agent").raise_for_status()
+        wait(b"Disconnected")
+    finally:
+        child.terminate()
+        child.wait(timeout=5)
+        os.close(master)
+
+
+def test_expired_gate(monkeypatch):
+    now = [0]
+    monkeypatch.setattr(local_agent, "clock", lambda: now[0])
+    monkeypatch.setattr(
+        accounts, "sessions", {"key": dict(role="owner", until=500, idle=500)}
+    )
+    gate = local_agent.Gate()
+    gate.issue("key")
+    now[0] = 120
+    assert not gate.status("key")["pairing"]
+    gate.issue("key")
+    gate.device = b"test"
+    gate.seen = 120
+    job = gate.queue("key", 1, Project(name="Test", port=8711, path="/fixed/health"), 1)
+    now[0] = 132
+    assert not gate.valid(job)
+
+
+def test_revoke_mid_run_and_competing_requests(server):
+    owner, device = server
+    connect(owner, device)
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        future = pool.submit(owner.post, "/agent/run/2?n=100", json={})
+        job = pending(device)
+        assert owner.post("/agent/run/2", json={}).status_code == 409
+        assert (
+            device.post(
+                "/device", json=dict(job=job, action="approve", command="invalid")
+            ).status_code
+            == 422
+        )
+        device.post("/device", json=dict(job=job, action="approve")).raise_for_status()
+        for _ in range(50):
+            if owner.get("/agent").json()["state"] == "running":
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("Run never started")
+        device.delete("/device").raise_for_status()
+        assert future.result().status_code == 409
+    assert owner.get("/runs").json() == []
+
+
+def test_agent_status_never_renews_session(monkeypatch):
+    import asyncio
+    import api
+
+    token = secrets.token_urlsafe(32)
+    item = dict(role="owner", idle=time.monotonic() + 80, until=time.monotonic() + 120)
+    original = item["idle"]
+    monkeypatch.setattr(accounts, "sessions", {accounts.digest(token): item})
+
+    async def check():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app),
+            base_url="http://127.0.0.1:8712",
+            headers={"Authorization": "Bearer " + token},
+        ) as client:
+            assert (await client.get("/agent")).is_success
+            assert item["idle"] == original
+            item["role"] = "viewer"
+            assert (await client.get("/agent")).status_code == 403
+            assert (await client.post("/agent", json={})).status_code == 403
+
+    asyncio.run(check())
+
+
+def test_approval_deadline_and_owner_binding(monkeypatch):
+    now = [1]
+    monkeypatch.setattr(local_agent, "clock", lambda: now[0])
+    monkeypatch.setattr(
+        accounts, "sessions", {"owner": dict(role="owner", until=500, idle=500)}
+    )
+    gate = local_agent.Gate()
+    gate.issue("owner")
+    gate.device = b"test"
+    gate.seen = 1
+    p = Project(name="Local", port=8711, path="/fixed/health")
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as denied:
+        gate.queue("other", 1, p, 1)
+    assert denied.value.status_code == 403
+    job = gate.queue("owner", 1, p, 1)
+    now[0] = 61
+    gate.seen = 60
+    assert not gate.valid(job)
+    assert gate.status("owner")["connected"]

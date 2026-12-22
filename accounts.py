@@ -51,7 +51,7 @@ def digest(token):
     return hashlib.sha256(token.encode()).digest()
 
 
-def identify(request):
+def identify(request, renew=True):
     value = request.headers.get("authorization", "")
     key = digest(value[7:] if value.startswith("Bearer ") else "")
     item = sessions.get(key)
@@ -59,7 +59,8 @@ def identify(request):
     if not item or now >= min(item["until"], item["idle"]):
         sessions.pop(key, None)
         return None
-    item["idle"] = now + 1800
+    if renew:
+        item["idle"] = now + 1800
     request.state.key = key
     return item
 

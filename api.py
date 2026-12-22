@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import create_engine, text
+from local_agent import Gate, DEVICE_PATH
 import accounts, forge_link, hashlib, re
 from pathlib import Path
 from adapter import Project, authorize, demo, lookup, missing, Draft202012Validator
@@ -13,6 +14,7 @@ from fastapi.responses import JSONResponse
 from reportlab.pdfgen.canvas import Canvas
 
 app = FastAPI(title="FAILFORGE", version="1.0.0")
+gate = Gate()
 origin = "http://127.0.0.1:5173"
 
 
@@ -32,6 +34,17 @@ async def guard(request: Request, call_next):
             return JSONResponse(
                 {"detail": "Use JSON up to 4096 bytes"}, status_code=413
             )
+    if request.url.path in (DEVICE_PATH, DEVICE_PATH + "/pair"):
+        if (
+            "origin" in request.headers
+            or "sec-fetch-site" in request.headers
+            or not request.client
+            or request.client.host != "127.0.0.1"
+        ):
+            return Response(status_code=403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
     if request.method != "OPTIONS" and request.url.path not in (
         "/login",
         "/setup",
@@ -42,7 +55,7 @@ async def guard(request: Request, call_next):
         "/redoc",
         "/docs/oauth2-redirect",
     ):
-        user = accounts.identify(request)
+        user = accounts.identify(request, renew=request.url.path != "/agent")
         if not user:
             return JSONResponse({"detail": "Please sign in"}, status_code=401)
         if (
@@ -195,12 +208,39 @@ last = 0
 
 @app.delete("/active")
 async def cancel():
+    if gate.job:
+        gate.job = None
     stop.set()
     return {"active": lock.locked()}
 
 
-@app.post("/run/{pid}")
-async def run(pid: int, n: int = 5):
+app.post("/device/pair")(gate.pair)
+app.get("/device")(gate.poll)
+app.post("/device")(gate.decide)
+app.delete("/device")(gate.disconnect)
+
+
+@app.post("/agent")
+async def issue_pairing(request: Request):
+    if lock.locked():
+        raise HTTPException(409, "Wait for the current run")
+    return gate.issue(request.state.key)
+
+
+@app.get("/agent")
+async def agent_status(request: Request):
+    if request.state.user["role"] != "owner":
+        raise HTTPException(403, "Owner only")
+    return gate.status(request.state.key)
+
+
+@app.delete("/agent")
+async def revoke():
+    gate.reset()
+    return {"connected": False}
+
+
+def checked_project(pid, n):
     if lock.locked():
         raise HTTPException(409, "Busy")
     if not 1 <= n <= 100:
@@ -214,6 +254,39 @@ async def run(pid: int, n: int = 5):
     authorize(config)
     if config.method != "GET" and n != 1:
         raise HTTPException(422, "Use one sample for write methods")
+    return config
+
+
+@app.post("/run/{pid}")
+async def run(pid: int, n: int = 5):
+    if gate.required:
+        raise HTTPException(
+            409, "Terminal approval required. Open Agent to request a test."
+        )
+    return await run_checked(pid, n, checked_project(pid, n))
+
+
+@app.post("/agent/run/{pid}")
+async def request_run(request: Request, pid: int, n: int = 5):
+    job = gate.queue(request.state.key, pid, checked_project(pid, n), n)
+    try:
+        while gate.valid(job) and job["state"] == "pending":
+            if await request.is_disconnected():
+                raise HTTPException(409, "Dashboard disconnected")
+            await asyncio.sleep(0.2)
+        if not gate.valid(job) or job["state"] != "approved":
+            raise HTTPException(409, "Test denied, cancelled or approval expired")
+        current = checked_project(pid, n)
+        if current.model_dump_json() != Project(**job["config"]).model_dump_json():
+            raise HTTPException(409, "Project changed. Request a new approval.")
+        job["state"] = "running"
+        return await run_checked(pid, n, current, job)
+    finally:
+        if gate.job is job:
+            gate.job = None
+
+
+async def run_checked(pid, n, config, job=None):
     p = dict(config.model_dump(), id=pid)
     async with lock:
         stop.clear()
@@ -222,14 +295,20 @@ async def run(pid: int, n: int = 5):
                 asyncio.timeout(30),
                 httpx.AsyncClient(trust_env=False, follow_redirects=False) as client,
             ):
-                result = await execute(client, p, n)
+                result = (
+                    await execute(client, p, n, job)
+                    if job is not None
+                    else await execute(client, p, n)
+                )
         except TimeoutError:
             raise HTTPException(408, "Run exceeded 30 seconds")
-        if stop.is_set():
+        if stop.is_set() or (job is not None and not gate.valid(job)):
             raise HTTPException(409, "Cancelled")
         signature = hashlib.sha256(
             json.dumps(config.model_dump(exclude={"name"}), sort_keys=True).encode()
         ).hexdigest()
+        if job is not None:
+            result["approval"] = "local terminal"
         result["configuration"] = signature
         old = sql(
             "select data from runs where json_extract(data,'$.pid')=:i order by id desc limit 1",
@@ -265,7 +344,7 @@ async def run(pid: int, n: int = 5):
         return result
 
 
-async def execute(client, p, n):
+async def execute(client, p, n, job=None):
     checks = []
     timeline = []
     validator = (
@@ -293,7 +372,7 @@ async def execute(client, p, n):
     async def call(query="", event=None, probe_headers=None):
         global last
         await asyncio.sleep(max(0, last + 0.105 - time.monotonic()))
-        if stop.is_set():
+        if stop.is_set() or (job is not None and not gate.valid(job)):
             raise HTTPException(409, "Cancelled")
         last = time.monotonic()
         route = (
@@ -632,6 +711,7 @@ def report(at: float, fmt: Literal["json", "csv", "pdf"]):
         for line in (
             [
                 "FAILFORGE / " + r["project"],
+                "Approval " + r.get("approval", "direct"),
                 "Revision " + (r.get("revision") or "untracked"),
                 "Working tree " + str(r.get("changes") or "unknown"),
                 "Scenarios " + (", ".join(r.get("scenarios", [])) or "standard suite"),
@@ -653,6 +733,7 @@ def report(at: float, fmt: Literal["json", "csv", "pdf"]):
     if fmt == "csv":
         s = io.StringIO()
         meta = {
+            "approval": r.get("approval", "direct"),
             "revision": r.get("revision") or "untracked",
             "dirty": r.get("dirty"),
             "previous_dirty": r.get("comparison", {}).get("dirty"),

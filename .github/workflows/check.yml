@@ -22,12 +22,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - run: npm ci && npm run build
+      - run: ./install-local && npm run build
       - if: matrix.browser == 'firefox'
         run: node_modules/.bin/playwright-core install firefox
       - run: |
-          python -m venv .venv
-          .venv/bin/pip install -r requirements.txt -r requirements-examples.txt
           node portfolio-test.mjs
           ./verify browser
         env:
