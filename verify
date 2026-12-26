@@ -20,7 +20,6 @@ cleanup() {
 }
 trap cleanup EXIT
 cp *.py forge-link.mjs example-node.mjs "$workspace"
-cp -R workspace "$workspace/"
 ln -s "$PWD/node_modules" "$workspace/node_modules"
 ln -s "$PWD/.venv" "$workspace/.venv"
 root=$PWD

@@ -89,9 +89,13 @@ def listen(sender):
         try:
             if line == "list":
                 with closing(sqlite3.connect("file:forge.db?mode=ro",uri=True)) as db:
-                    for rid, in db.execute("""select id from runs where json_extract(data,'$.execution')='agent'
-                                               order by id desc limit 10"""):
-                        print("Local row",rid)
+                    rows = db.execute("""select r.id, json_extract(r.data,'$.at'), json_extract(r.data,'$.pid')
+                        from runs r join deliveries d on d.job=json_extract(r.data,'$.job_id')
+                        where d.state='synced' and d.mac is not null order by r.id desc limit 10""").fetchall()
+                    for rid, at, pid in rows:
+                        print("Local row",rid,"· project",int(pid),"·",time.ctime(float(at)))
+                    if not rows:
+                        print("No approved results yet. Run a local test first.")
                 continue
             print("Shared." if offer(sender,int(line)) else "Declined.")
         except (ValueError,KeyError,TypeError,sqlite3.Error):

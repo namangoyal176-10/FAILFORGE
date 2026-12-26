@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field
 import vault
 
 ORIGIN = "http://127.0.0.1:8720"
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="FAILFORGE Workspace", version="1.3.0-beta.1", docs_url=None, redoc_url=None, openapi_url=None)
 assets = Path(__file__).resolve().parent / "workspace"
 challenges = {}
 attempts = []

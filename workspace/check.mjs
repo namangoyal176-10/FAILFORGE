@@ -31,7 +31,15 @@ try{
     await page.fill("#name","developer");
     await page.fill("#pass","synthetic-passphrase-for-testing");
   };
+  await page.addInitScript({path:"node_modules/axe-core/axe.min.js"});
+  const audit=async()=>{
+    const issues=await page.evaluate(async()=>(await window.axe.run(document,{
+      runOnly:{type:"tag",values:["wcag2a","wcag2aa","wcag21a","wcag21aa"]}
+    })).violations.map(v=>[v.id,v.nodes.map(n=>n.target)]));
+    assert.deepEqual(issues,[]);
+  };
   await page.goto(origin);
+  await audit();
   await creds();await click("Create account");
   await click("Manage projects →");
   await page.fill("#project","Example checkout");await click("Create project");
@@ -59,6 +67,7 @@ with httpx.Client(base_url=share.BASE,trust_env=False) as client:
     for(const section of ["Overview","History","Projects","Access"]){
       await click(section);
       await page.waitForTimeout(150);
+      if(width===1440||width===375)await audit();
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),section+" "+width);
     }
     console.log("PASS workspace layout",width);

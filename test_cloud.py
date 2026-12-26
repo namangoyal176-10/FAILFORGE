@@ -189,3 +189,35 @@ def test_preview_decline_and_approve(client):
     assert set(state["reports"][0]["summary"])==set(METRICS)
     u.post("/projects/"+d.destination["pid"],name="Team",sharing=False,archived=False).raise_for_status()
     assert client.post("/ingest",json=d.envelope()).status_code==403
+
+
+from test_agent import server
+
+
+def test_measured_demo_to_separate_workspace(server,client):
+    import concurrent.futures
+    import agent
+    import test_agent
+    from adapter import Project
+
+    owner,device=server
+    key=test_agent.connect(owner,device)
+    subscriber=user(client)
+    sender=share.Sender(client,enable(subscriber)[1])
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        future=pool.submit(owner.post,"/agent/run/2?n=2",json={})
+        jid=test_agent.pending(device)
+        job=device.get("/device").json()["pending"]
+        device.post("/device",json=dict(job=jid,action="approve")).raise_for_status()
+        assert asyncio.run(agent.run_job(device,job,Project(**job["config"]),key))=="synced"
+        local=future.result().raise_for_status().json()
+    assert not subscriber.get().json()["reports"]
+    with sqlite3.connect("forge.db") as db:
+        rid=db.execute("select id from runs where json_extract(data,'$.job_id')=?",(jid,)).fetchone()[0]
+    assert share.offer(sender,rid,lambda prompt:prompt.split(" to send")[0][5:])
+    shared=subscriber.get().json()["reports"][0]
+    assert shared["summary"]["score"]==local["score"]==100
+    assert shared["summary"]["samples"]==2
+    assert shared["summary"]["p95"]==local["P95"]
+    assert shared["summary"]["recovery"]==local["recovery"]
+    assert jid not in json.dumps(shared) and local["project"] not in json.dumps(shared)

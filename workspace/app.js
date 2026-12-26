@@ -169,6 +169,7 @@ function draw(){
     }));
   list("bars",reports.slice(0,12).reverse().map(r=>{
     const n=r.summary.score,bar=el("div",Math.round(n),"bar");
+    bar.setAttribute("role","img");
     bar.setAttribute("aria-label",project(r.project).name+" score "+n);
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
     const rect=document.createElementNS(svg.namespaceURI,"rect");

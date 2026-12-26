@@ -6,6 +6,12 @@
 
 Test explicitly authorized development endpoints, compare successive runs and explore a simulated store with six intentional defects. No cloud account, external key or billing required.
 
+## v1.3.0-beta.1 · Workspace prototype on main
+
+Run `.venv/bin/python cloud.py` separately and open [the loopback workspace](http://127.0.0.1:8720). Register using a disposable browser profile and synthetic data. Workspace identity is separate from local owner login. The opt-in `share.py` tool sends only individually approved numeric summaries. No remote execution or external hosting is enabled.
+
+[Setup, privacy, architecture and verification](WORKSPACE.md) · The public portfolio still links to the v1.2.0-beta.1 release.
+
 ## Explore the beta
 
 [Interactive portfolio](https://namangoyal176-10.github.io/FAILFORGE/) · [Download the beta](https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.2.0-beta.1) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
