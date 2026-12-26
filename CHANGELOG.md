@@ -1,5 +1,15 @@
 # Release notes
 
+## v1.2.0-beta.1 · Recoverable local delivery
+
+- Require terminal approval on normal launches and separate execution from delivery.
+- Save completed measurements in an encrypted local queue before submission.
+- Verify the original signed job after reconnection. Record the report and receipt atomically.
+- Show queue health, outstanding permissions and recovered reports. Revoke outstanding deliveries even after disconnect.
+- Adds a delivery ledger and a unique job index to the workspace database. Install the updated Python requirements before upgrading. Keep the private .failforge directory with its workspace.
+
+See [recovery and security limits](AGENT.md#offline-recovery).
+
 ## v1.1.0-beta.1 · Independent local agent
 
 - Run approved tests in a separate terminal process with the same local target policy. Each target request requires a live job.

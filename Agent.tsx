@@ -7,6 +7,7 @@ type Link = {
   required: boolean;
   state: string;
   age: number | null;
+  outstanding: number;
   queued: number;
   blocked: number;
 };
@@ -144,7 +145,10 @@ export function Agent({
             One-time code <code className="ticket">{code}</code>
           </p>
         )}
-        {(link?.connected || link?.pairing) && (
+        {link && !link.connected && link.outstanding > 0 && (
+          <p role="status">{link.outstanding} open delivery authorization(s). Pair again to recover completed results, or revoke to close them.</p>
+        )}
+        {(link?.connected || link?.pairing || (link?.outstanding ?? 0) > 0) && (
           <button onClick={() => pair(true)}>Revoke access</button>
         )}
         <p>Completed results wait encrypted on this device for delivery. Reconnect within 24 hours. Revoking access invalidates all outstanding deliveries.</p>

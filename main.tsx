@@ -236,6 +236,9 @@ function Dashboard({
       })
       .catch((e) => E(String(e)));
   }, []);
+  useEffect(() => {
+    if (page === "History") load().catch((e) => E(String(e)));
+  }, [page]);
   async function run(compare = false) {
     try {
       if ((await api("/agent")).required) {
@@ -445,6 +448,7 @@ function Dashboard({
                     }}
                   >
                     {x.project} / {new Date(x.at * 1000).toLocaleString()} →{" "}
+                    {x.recovered && "Recovered from queue · "}
                     {x.approval && "Terminal approved · "}
                     {x.score} pts · {x.revision?.slice(0, 10) || "Untracked"}
                     {x.dirty ? " · Dirty" : x.dirty === false ? " · Clean" : ""}

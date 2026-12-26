@@ -1,4 +1,4 @@
-import argparse, os, getpass
+import argparse, os, getpass, sys, time
 import json
 import httpx
 
@@ -18,13 +18,38 @@ try:
         )
         response.raise_for_status()
         token = response.json()["token"]
+    base = "http://127.0.0.1:8712"
+    headers = {"Authorization": "Bearer " + token}
+
+    def status():
+        return httpx.get(base + "/agent", headers=headers, trust_env=False).raise_for_status().json()
+
+    link = status()
+    route = "/run/"
+    if link["required"]:
+        route = "/agent/run/"
+        if not (link["connected"] and link["mine"]):
+            if not sys.stderr.isatty():
+                parser.exit(2, "Pair a terminal interactively before requesting tests.\\n")
+            ticket = httpx.post(base + "/agent", headers=headers, trust_env=False,
+                                json={}).raise_for_status().json()["code"]
+            print("Run .venv/bin/python agent.py in another terminal. Private pairing code:",
+                  ticket, file=sys.stderr)
+            for _ in range(120):
+                link = status()
+                if link["connected"] and link["mine"]:
+                    break
+                time.sleep(1)
+            else:
+                parser.exit(2, "Pairing expired.\\n")
+        print("Review this job in the agent terminal.", file=sys.stderr)
     r = httpx.post(
-        f"http://127.0.0.1:8712/run/{args.project}",
+        base + route + str(args.project),
         headers={"Authorization": "Bearer " + token},
         params={"n": args.samples},
         json={},
         trust_env=False,
-        timeout=32,
+        timeout=95,
     )
     r.raise_for_status()
     result = r.json()

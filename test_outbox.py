@@ -27,13 +27,17 @@ def test_approval_default(monkeypatch):
 @pytest.mark.parametrize("mode", ["tamper", "permissions", "symlink", "swap", "full"])
 def test_protected_outbox(tmp_path, monkeypatch, mode):
     monkeypatch.chdir(tmp_path)
-    sample = {"job": "a"*32, "marker": "private synthetic measurement"}
+    check = dict(test="HTTP status", passed=True, evidence="private synthetic measurement")
+    sample = dict(version=1, job="a"*32, binding="b"*64, mac="c"*64,
+                  result=dict(samples=[3.0], errors=0, observations=[check, check],
+                              timeline=[], recovery=None, revision=None, changes=None))
     if mode == "symlink":
         vault.ROOT.symlink_to(tmp_path)
         with pytest.raises(PermissionError):
             outbox.put(sample)
         return
     outbox.put(sample)
+    assert list(outbox.pending()) == [sample]
     assert vault.ROOT.stat().st_mode & 0o077 == 0
     for name in ("agent.key", "outbox.db"):
         file = vault.ROOT / name
@@ -58,7 +62,7 @@ def test_protected_outbox(tmp_path, monkeypatch, mode):
     assert outbox.status() == {"blocked": 1}
 
 
-@pytest.mark.parametrize("mode", ["recover", "lost", "revoke", "cancel", "expire"])
+@pytest.mark.parametrize("mode", ["recover", "lost", "revoke", "cancel", "expire", "resume"])
 def test_offline_restart(server, monkeypatch, mode):
     owner, device = server
     key = connect(owner, device)
@@ -88,6 +92,14 @@ def test_offline_restart(server, monkeypatch, mode):
         assert outbox.status() == {"pending": 1}
         agent.heartbeat(device)
         assert owner.get("/agent").json()["queued"] == 1
+        if mode == "resume":
+            agent.flush(device)
+            agent.heartbeat(device)
+            assert future.result().raise_for_status().json()["job_id"] == jid
+            assert outbox.status() == {"synced": 1}
+            assert owner.get("/agent").json()["queued"] == 0
+            assert len(owner.get("/runs").json()) == 1
+            return
         if mode == "revoke":
             owner.delete("/agent").raise_for_status()
         else:
@@ -96,6 +108,7 @@ def test_offline_restart(server, monkeypatch, mode):
             device.delete("/device").raise_for_status()
         assert future.result().status_code == (200 if mode == "lost" else 409)
     assert device.post("/device/result", json=sent[0]).status_code == 403
+    assert owner.get("/agent").json()["outstanding"] == int(mode in ("recover", "expire"))
     if mode == "expire":
         with sqlite3.connect("forge.db") as db:
             db.execute("update deliveries set deadline=0")
@@ -121,3 +134,34 @@ with httpx.Client(base_url=sys.argv[1], trust_env=False) as c:
         assert reports[0]["job_id"] == jid
         assert reports[0]["recovered"] == (mode == "recover")
         assert reports[0]["score"] == 100
+
+
+def test_cli_waits_for_terminal(server, monkeypatch, capsys):
+    import json
+    import runpy
+
+    owner, device = server
+    key = connect(owner, device)
+    monkeypatch.setenv("FAILFORGE_TOKEN", owner.headers["Authorization"].split()[1])
+    monkeypatch.setattr(sys, "argv", ["cli.py", "2", "1"])
+
+    # Route only the CLI's fixed dashboard address to the isolated server.
+    def route(fn):
+        def redirected(url, **kwargs):
+            assert url.startswith("http://127.0.0.1:8712/")
+            return fn(url.replace("http://127.0.0.1:8712", str(owner.base_url).rstrip("/")), **kwargs)
+        return redirected
+
+    monkeypatch.setattr(httpx, "get", route(httpx.get))
+    monkeypatch.setattr(httpx, "post", route(httpx.post))
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        future = pool.submit(runpy.run_path, str(Path(__file__).with_name("cli.py")))
+        jid = pending(device)
+        assert not future.done() and not owner.get("/runs").json()
+        job = device.get("/device").json()["pending"]
+        device.post("/device", json=dict(job=jid, action="approve")).raise_for_status()
+        assert asyncio.run(agent.run_job(device, job, Project(**job["config"]), key)) == "synced"
+        with pytest.raises(SystemExit) as exit_status:
+            future.result()
+        assert exit_status.value.code == 0
+        assert json.loads(capsys.readouterr().out)["job_id"] == jid

@@ -109,6 +109,7 @@ sql("create table if not exists runs(id integer primary key, data text)")
 sql("""create table if not exists deliveries(
     job text primary key, owner text not null, pid integer, samples integer,
     binding text, salt blob, deadline real, state text, mac text)""")
+sql("create index if not exists delivery_deadlines on deliveries(state,deadline)")
 sql("create unique index if not exists unique_agent_job on runs(json_extract(data,'$.job_id'))")
 
 
@@ -223,7 +224,11 @@ async def issue_pairing(request: Request):
 async def agent_status(request: Request):
     if request.state.user["role"] != "owner":
         raise HTTPException(403, "Owner only")
-    return gate.status(request.state.key)
+    status = gate.status(request.state.key)
+    status["outstanding"] = sql(
+        "select count(*) from deliveries where state='open' and deadline>:now", now=time.time()
+    )[0]
+    return status
 
 
 @app.delete("/agent")

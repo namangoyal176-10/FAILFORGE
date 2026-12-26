@@ -1,6 +1,6 @@
 # FAILFORGE
 
-**v1.1.0-beta.1 · Local developer beta** · [Release notes](CHANGELOG.md)
+**v1.2.0-beta.1 · Local developer beta** · [Release notes](CHANGELOG.md)
 
 **Break your software before your customers do.** A local resilience lab by Naman Goyal.
 
@@ -8,7 +8,7 @@ Test explicitly authorized development endpoints, compare successive runs and ex
 
 ## Explore the beta
 
-[Interactive portfolio](https://namangoyal176-10.github.io/FAILFORGE/) · [Download the beta](https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.1.0-beta.1) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
+[Interactive portfolio](https://namangoyal176-10.github.io/FAILFORGE/) · [Download the beta](https://github.com/namangoyal176-10/FAILFORGE/releases/tag/v1.2.0-beta.1) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
 
 [![Watch the 75-second FAILFORGE walkthrough covering a replayed payment and a verified fix](docs/film.png)](https://namangoyal176-10.github.io/FAILFORGE/#watch)
 
@@ -27,9 +27,9 @@ A signed FastAPI adapter scored 100/100 in six runs. An additional SQLite fault 
 
 [Review the evidence and reproduce the demonstration](case_study/README.md) using synthetic market data, disposable storage and no provider keys.
 
-## Independent local agent · v1.1.0-beta.1
+## Independent local agent · v1.2.0-beta.1
 
-For a fresh checkout, run `./install-local` then `./start --agent`. Open **Agent** after signing in and pair a terminal with `.venv/bin/python agent.py`. Approve a saved project once per run and review synchronized reports in **History**. The terminal executes approved tests, checks for cancellation before each request and retries signed result delivery after brief interruptions. The dashboard verifies the measurements and calculates scores locally.
+For a fresh checkout, run `./install-local` then `./start --agent`. Open **Agent** after signing in and pair a terminal with `.venv/bin/python agent.py`. Approve a saved project once per run and review synchronized reports in **History**. The terminal executes approved tests, checks for cancellation before each request and retries signed result delivery after brief interruptions. Completed measurements are queued locally with AES-GCM encryption. Pair again after a restart to resume delivery within 24 hours of approval. The dashboard verifies results, deduplicates jobs and computes scores locally.
 
 [Setup, permissions and integration](AGENT.md) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
 
@@ -55,7 +55,7 @@ Use **Change password** in the sidebar to change your own password. If locked ou
 
 Tokens expire in ten minutes. Generating a new token replaces the previous one for that purpose and account. There is no default password. Keep terminal access restricted. To add a read-only viewer, use `.venv/bin/python accounts.py teammate --role viewer`.
 
-Restart with `./start`. Stop with Ctrl+C. Use [the dashboard](http://127.0.0.1:5173) on literal loopback. Sign in and click **Run demo comparison**. Lab shows the two latest demo scores. Select one to view evidence, baseline samples and readiness. History lists the latest 100 runs. PDF includes the timeline and comparison, CSV exports assertions and JSON contains the full result. No real transactions occur.
+Restart with `./start`. Stop with Ctrl+C. Use [the dashboard](http://127.0.0.1:5173) on literal loopback. Sign in and click **Run demo comparison**. Pair the terminal and approve the broken and fixed suites individually. Lab shows the two latest demo scores. Select one to view evidence, baseline samples and readiness. History lists the latest 100 runs. PDF includes the timeline and comparison, CSV exports assertions and JSON contains the full result. No real transactions occur.
 
 An active tab warns before the session expires. **Stay signed in** explicitly checks the session and renews its idle window within the eight-hour limit. Expired or revoked sessions return to sign-in. Save unsent form edits before expiry.
 
@@ -65,7 +65,11 @@ flowchart LR
  UI[React + Vite] --> Gate
  CLI[Python CLI] --> Gate
  Gate[FastAPI 8712 / session and role] --> Store[(SQLite projects, accounts, results)]
- Gate --> Limits[Single suite / deadline and pacing]
+ Gate --> Approval[One terminal approval per job]
+ Approval --> Limits[Agent / deadline and pacing]
+ Limits --> Queue[(Encrypted measurements)]
+ Queue --> Receipt[Verify signed delivery]
+ Receipt --> Store
  Limits --> Adapter[HTTPX loopback adapter]
  Adapter --> Demo[Demo 8711]
  Adapter --> Local[Approved development route]
@@ -109,12 +113,12 @@ See [API schemas](http://127.0.0.1:8712/docs) and [store schemas](http://127.0.0
 |---|---|
 | Read or create configurations | GET or POST /projects |
 | Replace or delete a custom configuration | PUT or DELETE /projects/{id} |
-| Run a suite with an empty JSON object | POST /run/{id}?n=5 |
+| Run a suite with an empty JSON object | POST /agent/run/{id}?n=5 with a paired owner session |
 | Cancel between calls | DELETE /active |
 | View recent runs and count | GET /runs and /total |
 | Export a stored result | GET /report/{at}/{json,csv,pdf} using lowercase format |
 
-Run `.venv/bin/python cli.py 2 10` for ten baseline samples against the corrected store. Use project 1 for defects. The CLI prompts for credentials or accepts FAILFORGE_TOKEN. Exit 0 means all assertions passed, 1 means a failed assertion and 2 means usage or transport failure.
+Run `.venv/bin/python cli.py 2 10` for ten baseline samples against the corrected store. Use project 1 for defects. The CLI prompts for credentials or accepts FAILFORGE_TOKEN. If your session is unpaired, start the agent in a second terminal and use the private code displayed by the CLI. Approve each request there. Exit 0 means all assertions passed, 1 means a failed assertion and 2 means usage or transport failure.
 
 ## What the numbers mean
 Weights are availability 25, recovery 25, performance 20, business logic 20 and handling 10. Multiply each by its passing fraction and sum. Untested categories contribute zero. Coverage sums tested weights. Ordinary HTTP checks cover up to 45 points. Selecting all four paired scenarios can cover 100. No score guarantees production safety.

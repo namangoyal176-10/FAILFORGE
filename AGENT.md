@@ -53,17 +53,30 @@ The terminal opens no port and polls the fixed loopback API. Pairing uses a rand
 
 Device access ends after one hour, twelve seconds without a heartbeat or loss of the originating session, whichever comes first. Monitoring does not renew the dashboard idle timer. Generate a fresh code after disconnection. A changed project requires a new approval. Existing limits include 1–100 baseline samples, a single sample for writes, request pacing and a 30-second execution deadline after approval.
 
-Plain `./start` retains the existing direct owner workflow until the first successful pairing. Pairing locks direct runs including the legacy CLI until the API restarts. Revocation keeps this lock in place. Use `./start --agent` on every launch to require approval even before pairing.
+Both `./start` and `./start --agent` require approval. The isolated `./verify` harness exercises the legacy direct engine against disposable fixtures and separately tests the approval path. Never run production targets through this tool.
 
-This design assumes a trusted local OS account and loopback service. It does not defend against another process with the same user's filesystem access. There is no remote transport, tenant isolation, background offline queue or cloud synchronization. The dashboard waits for completion. Refresh History if you leave the page during a run.
+This design assumes a trusted local OS account and loopback service. It does not defend against another process with the same user's filesystem access. There is no remote transport, tenant isolation, remote execution or cloud synchronization. The dashboard waits for completion. Refresh History if you leave the page during a run.
 
 [Send developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new) with synthetic reproduction steps only. Omit keys, reports, account data and private project details.
 
 
-## v1.1.0-beta.1 protocol
+## Offline recovery
 
 The terminal polls once per second while idle. A four-second delay flags a stale heartbeat. Brief network errors and server errors trigger up to three retries with increasing delays. Only polls and identical result packets retry. A lost approval response requires a fresh approval. A 403 ends the session.
 
 Before each target request the agent confirms the active job. Cancel or revoke stops subsequent requests. An already dispatched write cannot be undone. A failed run saves no report. If the last acknowledgement is lost, check History before requesting another run.
 
-The v1 envelope binds measurements to the random job, project snapshot and sample count with HMAC-SHA256 under a per-pair memory-only key. The API validates measurement ranges and expected checks, derives percentiles and scores, and acknowledges the last identical packet without a second insert. Expired grants cannot be resumed. Restart requires pairing again. No database migration or offline spool is required. The protocol trusts the paired agent to measure honestly. Loopback traffic is unencrypted and unsuitable for remote use.
+The terminal saves a completed result before its first delivery attempt. Leave the agent running during a brief network interruption. On disconnect or restart, sign in as the same owner, generate a new code and pair again in the original checkout. Delivery resumes automatically. Open History to confirm a single report per job. Recovered reports use receipt time for the history timeline and include approval time in JSON.
+
+A delivery authorization lasts 24 hours from approval. It can only deliver measurements for the original project configuration. It cannot start or repeat a test. Project changes, explicit cancellation, revocation or expiry can block delivery. Revoke access closes every open authorization, including when the agent is offline. A heartbeat timeout ends the connection but leaves valid deliveries recoverable. If a result is blocked, check the terminal, History, clock and project settings before considering a fresh test. Avoid repeating a write whose outcome is uncertain.
+
+### Data and key handling
+
+- The agent encrypts each packet with AES-256-GCM, a random 96-bit nonce and the job ID as associated data. The local SQLite queue holds at most 64 pending results. Acknowledged payloads are cleared, while status metadata and blocked ciphertext remain. There is no background purge.
+- The dashboard derives per-pair HMAC keys from its workspace secret and a random salt. It validates the original signature and job binding under a fresh authenticated session. The same SQLite transaction commits a unique report and receipt. A duplicate with the same signature receives its previous acknowledgement.
+- Keep the owner-only `.failforge/` directory private. Never upload it, the database, or backups. Keys are separate 0600 files. Bearer tokens, owner passwords, request configurations and response bodies are excluded from the outbox. Installed reports in forge.db remain local SQLite data without application-level encryption. Use disk encryption and protect the OS account. A process that can read both keys and data is inside the trust boundary.
+- A crash before local commit, lost keys, full disk or a broken filesystem can prevent recovery. Only completed measurements can be retried. Old packets never restore execution privileges.
+
+### Future dashboard boundary
+
+The versioned result envelope and delivery receipt separate the local runner from the report store. A future remote service would need authenticated encrypted transport, tenant isolation, independent device identity and explicit data-sharing consent. There is no remote endpoint, cloud upload or background daemon here. The API trusts the paired agent to measure honestly.
