@@ -1,3 +1,4 @@
+import vault
 """Single-worker approval gate. No sockets, subprocesses or persistent secrets."""
 
 import hashlib
@@ -27,13 +28,14 @@ class Decision(BaseModel, extra="forbid"):
 
 class Gate:
     def __init__(self):
-        self.required = os.getenv("FORGE_REQUIRE_AGENT") == "1"
+        self.required = not (os.getenv("FORGE_QA_DIRECT") == "1" and os.getenv("QA_PASSWORD")) or os.getenv("FORGE_REQUIRE_AGENT") == "1"
         self.reset()
 
     def reset(self):
         self.owner = self.ticket = self.device = self.job = None
         self.deadline = self.seen = 0
-        self.sync_key = self.receipt = None
+        self.sync_key = self.salt = None
+        self.pending = self.blocked = 0
 
     def refresh(self):
         now = clock()
@@ -63,6 +65,7 @@ class Gate:
         self.refresh()
         return dict(
             connected=bool(self.device),
+            queued=self.pending, blocked=self.blocked,
             pairing=bool(self.ticket),
             mine=self.owner == key,
             required=self.required,
@@ -123,12 +126,17 @@ class Gate:
         self.required = True
         self.seen = clock()
         self.deadline = self.seen + 3600
-        self.sync_key = secrets.token_bytes(32)
+        self.salt = secrets.token_bytes(32)
+        self.sync_key = vault.signing_key(self.salt)
         return {"token": token, "sync_key": self.sync_key.hex()}
 
     async def poll(self, request: Request):
         self.authenticate(request)
         self.seen = clock()
+        for name in ("pending", "blocked"):
+            value = request.headers.get("x-forge-" + name, "0")
+            if value.isascii() and value.isdigit() and len(value) <= 9:
+                setattr(self, name, int(value))
         if not self.job or self.job["state"] != "pending":
             active = self.job and self.job["state"] == "running"
             return {"pending": None, "active": self.job["job"] if active else None}

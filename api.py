@@ -1,4 +1,4 @@
-import engine, protocol, hmac
+import engine, protocol, hmac, vault
 import asyncio, json, time, io, csv
 from typing import Literal
 import httpx
@@ -13,7 +13,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from reportlab.pdfgen.canvas import Canvas
 
-app = FastAPI(title="FAILFORGE", version="1.1.0-beta.1")
+app = FastAPI(title="FAILFORGE", version="v1.2.0-beta.1")
 gate = Gate()
 origin = "http://127.0.0.1:5173"
 
@@ -106,6 +106,14 @@ sql(
     "create table if not exists projects(id integer primary key autoincrement, data text)"
 )
 sql("create table if not exists runs(id integer primary key, data text)")
+sql("""create table if not exists deliveries(
+    job text primary key, owner text not null, pid integer, samples integer,
+    binding text, salt blob, deadline real, state text, mac text)""")
+sql("create unique index if not exists unique_agent_job on runs(json_extract(data,'$.job_id'))")
+
+
+def invalidate(job):
+    sql("update deliveries set state='cancelled' where job=:j and state='open'", j=job["job"])
 
 
 @app.put("/projects/{pid}")
@@ -192,6 +200,7 @@ stop = asyncio.Event()
 async def cancel():
     active = bool(gate.job) or lock.locked()
     if gate.job:
+        invalidate(gate.job)
         gate.job = None
     stop.set()
     return {"active": active}
@@ -219,6 +228,7 @@ async def agent_status(request: Request):
 
 @app.delete("/agent")
 async def revoke():
+    sql("update deliveries set state='revoked' where state='open'")
     gate.reset()
     return {"connected": False}
 
@@ -262,6 +272,10 @@ async def request_run(request: Request, pid: int, n: int = 5):
         current = checked_project(pid, n)
         if current.model_dump_json() != Project(**job["config"]).model_dump_json():
             raise HTTPException(409, "Project changed. Request a new approval.")
+        # This record permits delivery only. It never authorizes execution.
+        sql("""insert into deliveries values(:j,:owner,:pid,:n,:binding,:salt,:deadline,'open',null)""",
+            j=job["job"], owner=request.state.user["name"], pid=pid, n=n,
+            binding=protocol.binding(job), salt=gate.salt, deadline=time.time()+86400)
         job["state"] = "running"
         job["expires"] = time.monotonic() + 30
         while gate.valid(job) and job["state"] == "running":
@@ -269,7 +283,7 @@ async def request_run(request: Request, pid: int, n: int = 5):
                 raise HTTPException(409, "Dashboard disconnected")
             await asyncio.sleep(0.1)
         if "saved" not in job:
-            raise HTTPException(409, "Agent stopped, disconnected or expired")
+            raise HTTPException(409, "Agent offline or stopped. Re-pair and check History before repeating any writes.")
         return job["saved"]
     finally:
         if gate.job is job:
@@ -279,32 +293,55 @@ async def request_run(request: Request, pid: int, n: int = 5):
 @app.post("/device/result")
 async def synchronize(request: Request, packet: protocol.Submission):
     gate.authenticate(request)
+    with db.connect() as conn:
+        grant = conn.execute(text("select * from deliveries where job=:j"),
+                             {"j": packet.job}).mappings().first()
+    if not grant or grant["owner"] != accounts.sessions[gate.owner]["name"]:
+        raise HTTPException(409, "Unknown delivery")
     body = packet.model_dump(exclude={"mac"})
-    if not hmac.compare_digest(packet.mac, protocol.signature(body, gate.sync_key)):
+    expected = protocol.signature(body, vault.signing_key(grant["salt"]))
+    if not hmac.compare_digest(packet.mac, expected):
         raise HTTPException(403, "Invalid signature")
-    if gate.receipt and gate.receipt["mac"] == packet.mac:
-        return gate.receipt
-    job = gate.job
-    if (not job or job["state"] != "running" or job["job"] != packet.job
-            or protocol.binding(job) != packet.binding):
-        raise HTTPException(409, "Inactive or mismatched job")
+    if grant["mac"] == packet.mac:
+        return dict(mac=packet.mac, state=grant["state"])
+    if (grant["state"] != "open" or grant["binding"] != packet.binding
+            or time.time() >= grant["deadline"]):
+        raise HTTPException(409, "Closed or mismatched delivery")
+    live = gate.job if gate.job and gate.job["job"] == packet.job else None
     if packet.result is None:
-        job["state"] = "failed"
+        state, result = "failed", None
     else:
-        config = checked_project(job["pid"], job["samples"])
-        if config.model_dump() != job["config"]:
+        try:
+            config = checked_project(grant["pid"], grant["samples"])
+        except HTTPException:
+            raise HTTPException(409, "Target no longer available")
+        snapshot = dict(job=packet.job, pid=grant["pid"], samples=grant["samples"],
+                        config=config.model_dump())
+        if protocol.binding(snapshot) != grant["binding"]:
             raise HTTPException(409, "Project changed")
         try:
-            result = protocol.rebuild(config, job, packet.result)
+            result = protocol.rebuild(config, snapshot, packet.result)
         except ValueError:
             raise HTTPException(422, "Inconsistent measurements")
-        # Single worker. No await between validating the grant and recording its receipt.
-        if not gate.valid(job):
-            raise HTTPException(409, "Expired")
-        job["saved"] = save_result(config, job["pid"], result)
-        job["state"] = "synced"
-    gate.receipt = dict(mac=packet.mac, state=job["state"])
-    return gate.receipt
+        state = "synced"
+        result["approved_at"] = grant["deadline"] - 86400
+        result["recovered"] = live is None or grant["salt"] != gate.salt
+
+    # Receipt and report commit together, even if the response is lost.
+    gate.authenticate(request)
+    with db.begin() as conn:
+        updated = conn.execute(text("""update deliveries set state=:state,mac=:mac
+            where job=:j and state='open' and deadline>:now"""),
+            dict(state=state, mac=packet.mac, j=packet.job, now=time.time()))
+        if updated.rowcount != 1:
+            raise HTTPException(409, "Delivery closed")
+        if result is not None:
+            save_result(config, grant["pid"], result, conn)
+    if live:
+        live["state"] = state
+        if result is not None:
+            live["saved"] = result
+    return dict(mac=packet.mac, state=state)
 
 
 async def execute(client, p, n):
@@ -331,7 +368,7 @@ async def run_checked(pid, n, config):
         return save_result(config, pid, result)
 
 
-def save_result(config, pid, result):
+def save_result(config, pid, result, conn=None):
     signature = hashlib.sha256(
         json.dumps(config.model_dump(exclude={"name"}), sort_keys=True).encode()
     ).hexdigest()
@@ -366,7 +403,11 @@ def save_result(config, pid, result):
                 if prior.get(x["test"]) is False and x["passed"]
             ],
         )
-    sql("insert into runs(data) values(:d)", d=json.dumps(result))
+    statement = "insert into runs(data) values(:d)"
+    if conn is None:
+        sql(statement, d=json.dumps(result))
+    else:
+        conn.execute(text(statement), {"d": json.dumps(result)})
     return result
 
 

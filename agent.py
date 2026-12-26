@@ -14,6 +14,8 @@ from fastapi import HTTPException
 from adapter import Project, authorize
 import engine
 import protocol
+import outbox
+import sqlite3
 
 BASE = "http://127.0.0.1:8712"
 
@@ -42,6 +44,32 @@ def exchange(client, path="/device", payload=None):
                 raise
         print("Connection interrupted. Reconnecting…", flush=True)
         time.sleep(0.25 * 2**attempt)
+
+
+def deliver(client, packet):
+    try:
+        receipt = exchange(client, "/device/result", packet)
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code not in (409, 422):
+            raise
+        outbox.mark(packet["job"], "blocked")
+        return "blocked"
+    if receipt != {"mac": packet["mac"], "state": "synced"}:
+        raise ValueError("Invalid delivery receipt")
+    outbox.mark(packet["job"], "synced")
+    return "synced"
+
+
+def flush(client):
+    for packet in outbox.pending():
+        print("Recovered delivery:", deliver(client, packet), flush=True)
+
+
+def heartbeat(client):
+    stats = outbox.status()
+    for name in ("pending", "blocked"):
+        client.headers["X-Forge-" + name] = str(stats.get(name, 0))
+    return exchange(client)
 
 
 class Cancelled(Exception):
@@ -77,6 +105,16 @@ async def run_job(client, job, project, key):
             payload = protocol.packet(job, measured, key)
         except (TimeoutError, HTTPException, ValueError, OSError):
             payload = protocol.packet(job, None, key)
+        if payload["result"] is not None:
+            outbox.put(payload)
+            try:
+                return await asyncio.to_thread(deliver, client, payload)
+            except httpx.TransportError:
+                return "queued for delivery"
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code < 500:
+                    raise
+                return "queued for delivery"
         receipt = await asyncio.to_thread(exchange, client, "/device/result", payload)
         if receipt["mac"] != payload["mac"]:
             raise ValueError("Mismatched receipt")
@@ -102,13 +140,23 @@ def listen(client, code, terminal):
     current = None
     try:
         while True:
-            pending = exchange(client)["pending"]
+            try:
+                flush(client)
+                pending = heartbeat(client)["pending"]
+            except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 500:
+                    raise
+                print("Offline. Waiting for dashboard. No test will restart.", flush=True)
+                time.sleep(2)
+                continue
             if not pending:
                 if current:
                     print("Request closed.", flush=True)
                 current = None
                 time.sleep(1)
                 continue
+            if outbox.status().get("pending", 0) >= outbox.LIMIT:
+                raise ValueError("Delivery queue full")
             pending = protocol.Grant.model_validate(pending).model_dump()
             project = Project.model_validate(pending["config"])
             job = pending["job"]
@@ -174,6 +222,7 @@ def main():
         KeyboardInterrupt,
         EOFError,
         OSError,
+        sqlite3.Error,
         httpx.HTTPError,
         ValueError,
         KeyError,

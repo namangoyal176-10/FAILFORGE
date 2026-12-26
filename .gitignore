@@ -15,3 +15,4 @@ reports/
 *.log
 .DS_Store
 *.key
+.failforge/

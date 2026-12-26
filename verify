@@ -24,13 +24,15 @@ ln -s "$PWD/node_modules" "$workspace/node_modules"
 ln -s "$PWD/.venv" "$workspace/.venv"
 root=$PWD
 cd "$workspace"
+# The disposable direct-engine regression suite predates terminal pairing.
+export FORGE_QA_DIRECT=1
 export QA_PASSWORD=$(.venv/bin/python -c 'import secrets;print(secrets.token_urlsafe(24))')
 export FORGE_LINKS="$workspace/private"
 mkdir -m 700 "$FORGE_LINKS"
 .venv/bin/python forge_link.py 18992
 git init -q
 git add *.py *.mjs
-printf "%s\n" "*.db*" "__pycache__/" ".pytest_cache/" "private/" ".venv" "node_modules" "demo.log" > .git/info/exclude
+printf "%s\n" ".failforge/" "*.db*" "__pycache__/" ".pytest_cache/" "private/" ".venv" "node_modules" "demo.log" > .git/info/exclude
 git -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm fixture
 export FORGE_ROUTES="GET:18992:/health,GET:18992:/__failforge,GET:18991:/fixture,POST:18991:/fixture,PUT:18991:/fixture,PATCH:18991:/fixture,DELETE:18991:/fixture"
 unset FORGE_PORT

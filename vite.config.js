@@ -4,6 +4,7 @@ export default {
   server: {
     fs: {
       deny: [
+        "**/.failforge/**",
         "**/*.db*",
         "**/.git/**",
         "**/.env*",

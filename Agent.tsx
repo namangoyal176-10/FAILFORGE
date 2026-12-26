@@ -7,6 +7,8 @@ type Link = {
   required: boolean;
   state: string;
   age: number | null;
+  queued: number;
+  blocked: number;
 };
 type Props = {
   api: (path: string, method?: string, body?: unknown) => Promise<any>;
@@ -114,7 +116,7 @@ export function Agent({
         </h3>
         {link?.connected && (
           <p>
-            Last heartbeat {link.age}s ago · {link.state}
+            Last heartbeat {link.age}s ago · {link.state} · {link.queued} queued · {link.blocked} blocked
           </p>
         )}
         <p>
@@ -122,10 +124,15 @@ export function Agent({
             ? "Direct execution is locked. Request each run here."
             : "Pairing locks direct runs until this server restarts. Start with ./start --agent to require approval from launch."}
         </p>
+        {link && link.blocked > 0 && (
+          <p role="alert">Some results could not be verified or are no longer authorized. Check History before repeating a write.</p>
+        )}
         <h3>1. Pair a terminal</h3>
         <p>
           In the FAILFORGE folder, run <code>.venv/bin/python agent.py</code>.
           Paste the private code at its hidden prompt within two minutes.
+          After a restart, pair again to deliver saved results automatically.
+          Each new run still needs terminal approval.
         </p>
         {link && !link.connected && (!link.pairing || link.mine) && (
           <button onClick={() => pair()}>
@@ -140,6 +147,7 @@ export function Agent({
         {(link?.connected || link?.pairing) && (
           <button onClick={() => pair(true)}>Revoke access</button>
         )}
+        <p>Completed results wait encrypted on this device for delivery. Reconnect within 24 hours. Revoking access invalidates all outstanding deliveries.</p>
       </article>
       <article>
         <h3>2. Choose a saved project</h3>
