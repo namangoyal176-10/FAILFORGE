@@ -221,3 +221,30 @@ def test_measured_demo_to_separate_workspace(server,client):
     assert shared["summary"]["p95"]==local["P95"]
     assert shared["summary"]["recovery"]==local["recovery"]
     assert jid not in json.dumps(shared) and local["project"] not in json.dumps(shared)
+
+
+def test_stale_signed_message_and_device_expiration(client,monkeypatch):
+    a=user(client)
+    d=share.Sender(client,enable(a)[1])
+    signed=d.envelope("a"*64,METRICS)
+    now=signed["stamp"]
+    monkeypatch.setattr(time,"time",lambda:now+61)
+    assert client.post("/ingest",json=signed).status_code==403
+    assert not a.get().json()["reports"]
+    d.send()
+    monkeypatch.setattr(time,"time",lambda:now+3601)
+    assert client.post("/ingest",json=d.envelope()).status_code==403
+
+
+def test_stored_secrets_and_health_do_not_renew_login(client):
+    a=user(client)
+    pid,code=enable(a)
+    with cloud.database() as db:
+        db.execute("update sessions set seen=seen-60")
+        before=db.execute("select seen from sessions").fetchone()[0]
+        assert db.execute("select hash from tickets").fetchone()[0]==cloud.digest(code)
+        assert db.execute("select token from sessions").fetchone()[0]==cloud.digest(a.headers["Authorization"][7:])
+    state=a.get().json()
+    assert code not in json.dumps(state) and a.body["pub"] not in json.dumps(state)
+    with cloud.database() as db:
+        assert db.execute("select seen from sessions").fetchone()[0]==before

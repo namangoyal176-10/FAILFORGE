@@ -111,7 +111,7 @@ class Input(BaseModel):
 
 class Identity(Input):
     name: str = Field(pattern="^[a-z][a-z0-9_-]{2,30}$")
-    register: bool
+    enrolling: bool = Field(alias="register")
 
 
 class Login(Identity):
@@ -130,15 +130,15 @@ async def begin(data: Identity):
         if item[2] <= now:
             challenges.pop(code)
     nonce = secrets.token_hex(32)
-    challenges[nonce] = (data.name, data.register, now + 60)
+    challenges[nonce] = (data.name, data.enrolling, now + 60)
     return dict(nonce=nonce)
 
 
 @app.post("/auth/finish")
 async def finish(data: Login):
     item = challenges.pop(data.nonce, None)
-    check(item and item[:2] == (data.name, data.register) and time.monotonic() < item[2])
-    message = f"FAILFORGE/workspace/v1:{data.name}:{int(data.register)}:{data.nonce}"
+    check(item and item[:2] == (data.name, data.enrolling) and time.monotonic() < item[2])
+    message = f"FAILFORGE/workspace/v1:{data.name}:{int(data.enrolling)}:{data.nonce}"
     try:
         pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), bytes.fromhex(data.pub))
         sig = utils.encode_dss_signature(int(data.proof[:64], 16), int(data.proof[64:], 16))
@@ -146,7 +146,7 @@ async def finish(data: Login):
     except (ValueError, InvalidSignature):
         raise HTTPException(403, "Invalid proof")
     with database() as db:
-        if data.register:
+        if data.enrolling:
             made = db.execute("insert or ignore into users values(?,?)", (data.name, data.pub))
             check(made.rowcount, 409, "Account name or key already registered")
         check(db.execute("select 1 from users where name=? and pub=?", (data.name, data.pub)).fetchone())

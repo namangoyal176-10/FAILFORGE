@@ -60,6 +60,11 @@ with httpx.Client(base_url=share.BASE,trust_env=False) as client:
   await click("Revoke device");
   await page.getByText("No active devices.").waitFor();
   await click("Sign out");
+  await creds();
+  await page.fill("#pass","synthetic-passphrase-wrong");
+  await click("Sign in");
+  await page.getByText(/Invalid local passphrase/).waitFor();
+  assert(await page.locator("#desk").isHidden());
   await creds();await click("Sign in");
   await page.locator("#desk").waitFor();
   for(const width of [1440,768,375,320]){
@@ -73,6 +78,12 @@ with httpx.Client(base_url=share.BASE,trust_env=False) as client:
     console.log("PASS workspace layout",width);
   }
   await click("Projects");await click("Disable sharing");await click("Archive");await click("Restore");
+  await click("Sign out");
+  await page.locator("#auth").waitFor();
+  await creds();await page.fill("#name","second_workspace");await click("Create account");
+  await click("History");
+  await page.getByText("No shared reports for this selection.").waitFor();
+  assert.equal(await page.getByText(/Example checkout/).count(),0);
   await click("Sign out");
   await page.locator("#auth").waitFor();
   assert.deepEqual(errors,[]);
