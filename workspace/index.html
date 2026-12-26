@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAILFORGE · Workspace</title><link rel="stylesheet" href="/ui/app.css"><script defer src="/ui/app.js"></script>
+</head><body>
+<header><div class="wrap top"><b><span class="logo" aria-hidden="true">F/</span> FAILFORGE</b><small>Workspace · Local prototype</small><button hidden id="logout">Sign out</button></div></header>
+<main class="wrap">
+<p id="notice" role="alert"></p>
+<section id="auth">
+<div><small>01 / Private workspace</small><h1>Review resilience<br> across releases.</h1>
+<p>Compare measurements from your own approved runs. Your code and requests stay on the test machine.</p>
+<ol><li>Create a workspace and label a project.</li><li>Pair a local sharing agent with that project.</li><li>Preview each summary before you share it.</li></ol></div>
+<form class="box" id="access"><h2>Access your workspace</h2>
+<label>Username<input id="name" required pattern="[a-z][a-z0-9_\-]{2,30}" autocomplete="username" placeholder="developer"></label>
+<label>Local passphrase<input type="password" required minlength="14" maxlength="128" id="pass" autocomplete="current-password"></label>
+<p>Use 14 or more characters. This browser keeps your encrypted signing key. Losing the key or passphrase means losing access. No recovery in this prototype.</p>
+<div class="line"><button class="primary">Sign in</button><button id="register">Create account</button></div></form></section>
+<section id="desk" hidden>
+<div class="title"><div><small id="who"></small><h1>Workspace</h1></div><button id="refresh">Refresh</button></div>
+<nav aria-label="Workspace"><button data-tab="Overview">Overview</button><button data-tab="History">History</button><button data-tab="Projects">Projects</button><button data-tab="Access">Access</button></nav>
+<div id="Overview">
+<div class="box" id="guide"><small>Getting started</small><h2>Connect your first project</h2><p>Create a project, enable summary sharing, then pair the sharing tool. Each upload needs your terminal approval.</p><button class="primary" id="guideButton">Manage projects →</button></div>
+<div class="metrics" id="metrics"></div>
+<div class="columns"><article class="box"><small>Score trend · Last 12 reports</small><div id="bars"></div></article>
+<article class="box"><small>Project performance</small><div id="stats"></div></article></div>
+<article class="box"><h2>Recent activity</h2><div id="recent"></div></article></div>
+<div id="History" hidden><article class="box"><h2>Report history</h2><label>Filter by project<select id="filter"></select></label><p>Latest 100 summaries · Times show receipt on this dashboard.</p><div id="reports"></div></article></div>
+<div id="Projects" hidden>
+<form id="new" class="box"><h2>Create project</h2><label>Project label<input id="project" required maxlength="48" placeholder="Checkout sandbox"></label><p>Use a non-sensitive label. Sharing starts disabled.</p><button class="primary">Create project</button></form>
+<div class="box"><h2>Sharing permissions</h2><p>Share only scores, P95, sample and error counts, recovery time, checks passed and total checks. Each report includes a project-scoped reference. Pairing sends a public key and heartbeat. Disabling sharing or archiving revokes devices and codes. Existing reports remain.</p>
+<p>In your local checkout run <code>.venv/bin/python share.py</code>. Paste a private pairing code, type <code>list</code>, then choose a row and approve its preview.</p></div>
+<div id="projects"></div></div>
+<div id="Access" hidden><article class="box"><h2>Sharing agents</h2><p>Heartbeat every 10 seconds. Devices expire after one hour. Revocation blocks future uploads.</p><div id="devices"></div></article>
+<article class="box"><h2>Sessions</h2><p>Sessions expire after 30 idle minutes or eight hours. Signing out does not revoke paired agents.</p><div id="sessions"></div></article></div>
+</section>
+<dialog id="modal"><button class="close" id="close">Close</button><div id="detail"></div></dialog>
+<footer>FAILFORGE / 1.3.0-beta.1 · No remote execution · Synthetic data only</footer>
+</main></body></html>

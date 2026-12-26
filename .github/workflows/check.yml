@@ -28,6 +28,7 @@ jobs:
       - run: |
           node portfolio-test.mjs
           ./verify browser
+          node workspace/check.mjs
         env:
           QA_CAPTURE: ${{ matrix.browser == 'chrome' && '1' || '0' }}
       - uses: actions/upload-artifact@v6
