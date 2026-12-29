@@ -1,16 +1,14 @@
 # FAILFORGE
 
-**v1.2.0-beta.1 · Local developer beta** · [Release notes](CHANGELOG.md)
+A checkout times out and the client retries. Was the customer charged twice? FAILFORGE is a local resilience lab for comparing a defective store with a corrected implementation. It records responses, checks for duplicate writes and tracks recovery after simulated failures.
 
-**Break your software before your customers do.** A local resilience lab by Naman Goyal.
+[Try the browser simulation](https://namangoyal176-10.github.io/FAILFORGE/) · [Run locally](#start-on-macos) · [Inspect the measurements](case_study/measurements.txt) · [Release notes](CHANGELOG.md)
 
-Test explicitly authorized development endpoints, compare successive runs and explore a simulated store with six intentional defects. No cloud account, external key or billing required.
+**Local beta v1.2.0-beta.1** · Python, FastAPI, SQLite, React, TypeScript and Vite
 
-## v1.3.0-beta.1 · Workspace prototype on main
+## What to look for
 
-Run `.venv/bin/python cloud.py` separately and open [the loopback workspace](http://127.0.0.1:8720). Register using a disposable browser profile and synthetic data. Workspace identity is separate from local owner login. The opt-in `share.py` tool sends only individually approved numeric summaries. No remote execution or external hosting is enabled.
-
-[Setup, privacy, architecture and verification](WORKSPACE.md) · The public portfolio still links to the v1.2.0-beta.1 release.
+Select **Replay** in the browser simulation. Compare the charge counts when a request key is reused. The page illustrates the expected behavior. For measured results, run the bundled Forge Store locally and inspect the assertions in History. Use synthetic data and only development services you own or have explicit permission to test.
 
 ## Explore the beta
 
@@ -29,27 +27,19 @@ The public demo uses illustrative values in the browser. These Chrome captures s
 
 ## QUANTENGINE case study
 
-A signed FastAPI adapter scored 100/100 in six runs. An additional SQLite fault test revealed a plain 500 from the health endpoint. A patch in an isolated copy produced structured 503 JSON while all 120 healthy samples across both phases passed. Six duplicate paper requests added zero extra fills.
+The adapter suite gave a full score even though denying a SQLite query caused the health endpoint to return a plain HTTP 500. A [candidate patch](case_study/health.patch) in an isolated copy returned structured HTTP 503 JSON instead. The [recorded runs](case_study/measurements.txt) show 60 healthy responses meeting the contract in each phase. This result applies to the study revision and fixture only.
 
 [Review the evidence and reproduce the demonstration](case_study/README.md) using synthetic market data, disposable storage and no provider keys.
-
-## Independent local agent · v1.2.0-beta.1
-
-For a fresh checkout, run `./install-local` then `./start --agent`. Open **Agent** after signing in and pair a terminal with `.venv/bin/python agent.py`. Approve a saved project once per run and review synchronized reports in **History**. The terminal executes approved tests, checks for cancellation before each request and retries signed result delivery after brief interruptions. Completed measurements are queued locally with AES-GCM encryption. Pair again after a restart to resume delivery within 24 hours of approval. The dashboard verifies results, deduplicates jobs and computes scores locally.
-
-[Setup, permissions and integration](AGENT.md) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
 
 ## Start on macOS
 Use Python 3.13 or 3.14 and Node 22. From the repository directory run the following for a fresh install.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-npm ci
+./install-local
 ./start
 ```
 
-On a uv-created environment use `uv pip install -r requirements.txt` instead of pip. For an upgrade, retain your databases and update dependencies. Existing accounts can sign in directly.
+The installer creates a local virtual environment, installs the Python dependencies including the framework examples and runs `npm ci`. Both launcher modes require terminal approval. Keep the dashboard on loopback.
 
 ## First owner and local recovery
 
@@ -61,9 +51,15 @@ Use **Change password** in the sidebar to change your own password. If locked ou
 
 Tokens expire in ten minutes. Generating a new token replaces the previous one for that purpose and account. There is no default password. Keep terminal access restricted. To add a read-only viewer, use `.venv/bin/python accounts.py teammate --role viewer`.
 
-Restart with `./start`. Stop with Ctrl+C. Use [the dashboard](http://127.0.0.1:5173) on literal loopback. Sign in and click **Run demo comparison**. Pair the terminal and approve the broken and fixed suites individually. Lab shows the two latest demo scores. Select one to view evidence, baseline samples and readiness. History lists the latest 100 runs. PDF includes the timeline and comparison, CSV exports assertions and JSON contains the full result. No real transactions occur.
+Restart with `./start`. Stop with Ctrl+C. Use [the dashboard](http://127.0.0.1:5173) on literal loopback. Sign in, open **Agent**, run `.venv/bin/python agent.py` in the second terminal and enter the pairing code there. Click **Run demo comparison** and approve the broken and fixed suites individually. Lab shows the two latest demo scores. Select one to view evidence, baseline samples and readiness. History lists the latest 100 runs. PDF includes the timeline and comparison, CSV exports assertions and JSON contains the full result. No real transactions occur.
 
 An active tab warns before the session expires. **Stay signed in** explicitly checks the session and renews its idle window within the eight-hour limit. Expired or revoked sessions return to sign-in. Save unsent form edits before expiry.
+
+## Independent local agent · v1.2.0-beta.1
+
+Open **Agent** after signing in and pair a terminal with `.venv/bin/python agent.py`. Approve a saved project once per run and review synchronized reports in **History**. The terminal executes approved tests, checks for cancellation before each request and retries signed result delivery after brief interruptions. Completed measurements are queued locally with AES-GCM encryption. Pair again after a restart to resume delivery within 24 hours of approval. The dashboard verifies results, deduplicates jobs and computes scores locally.
+
+[Setup, permissions and integration](AGENT.md) · [Developer feedback](https://github.com/namangoyal176-10/FAILFORGE/issues/new)
 
 ## Architecture
 ```mermaid
@@ -132,6 +128,12 @@ Weights are availability 25, recovery 25, performance 20, business logic 20 and 
 Percentiles use nearest ranks over all baseline calls. Performance requires all baseline contracts to pass and P95 below 500 ms. After a simulated 503, two consecutive healthy probes must succeed within five attempts. Time includes request pacing. Legacy runs used one probe. The store and explicitly paired development adapters simulate faults. The defective version exercises payment and subscription replay, rollback, malformed JSON, database and dependency errors.
 
 Comparisons use the previous completed run of the same project ID. Changed assertions, configuration and machine load can affect results. The trend displays up to ten runs from recent history. Runs include Git HEAD and staged, unstaged and untracked entry counts when available and highlight changes in the contract and sample count. Older runs remain readable.
+
+## v1.3.0-beta.1 · Workspace prototype on main
+
+Run `.venv/bin/python cloud.py` separately and open [the loopback workspace](http://127.0.0.1:8720). Register using a disposable browser profile and synthetic data. Workspace identity is separate from local owner login. The opt-in `share.py` tool sends only individually approved numeric summaries. No remote execution or external hosting is enabled.
+
+[Setup, privacy, architecture and verification](WORKSPACE.md) · The public portfolio still links to the v1.2.0-beta.1 release.
 
 ## Development
 See [testing instructions](CONTRIBUTING.md) and [security boundaries](SECURITY.md). Future work includes tenant isolation, secure secret injection, independent security review and browser testing on physical devices.
